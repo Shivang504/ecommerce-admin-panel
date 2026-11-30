@@ -138,7 +138,7 @@ interface Product {
   // New pricing and GST fields
   productCost?: number; // Product Cost (Actual cost that vendor gets)
   forwardLogisticsCost?: number; // Forward Logistics Cost
-  paymentGatewayCost?: number; // Payment Gateway Cost
+  paymentGatewayCost?: number; // Payment Gateway % (2 | 4 | 6 | 8) of selling price
   expectedLoss?: number; // Expected Loss
   targetProfit?: number; // Target Profit
   basePrice?: number; // Base Price (Excl. GST) - auto calculated
@@ -151,6 +151,15 @@ interface Product {
   vendorState?: string; // Vendor state for GST calculation
   formProgressTab?: ProductFormTabId; // Last completed wizard tab (for draft resume)
 }
+
+const PG_GATEWAY_PERCENTS = [2, 4, 6, 8] as const;
+type PgGatewayPercent = (typeof PG_GATEWAY_PERCENTS)[number];
+
+const normalizePgGatewayPercent = (value: unknown): PgGatewayPercent => {
+  const n = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
+  return PG_GATEWAY_PERCENTS.includes(n as PgGatewayPercent) ? (n as PgGatewayPercent) : 2;
+};
+
 const INITIAL_PRODUCT: Product = {
   name: '',
   sku: '',
@@ -211,6 +220,7 @@ const INITIAL_PRODUCT: Product = {
   vendor: 'Main Store',
   warehouseId: '',
   // New pricing and GST fields
+  paymentGatewayCost: 2,
   basePrice: 0,
   sellingPriceInclGST: 0,
   bankSettlementAmount: 0,
@@ -224,7 +234,6 @@ const INITIAL_PRODUCT: Product = {
 const OPTIONAL_NUMBER_INPUT_FIELDS = [
   'productCost',
   'forwardLogisticsCost',
-  'paymentGatewayCost',
   'expectedLoss',
   'targetProfit',
   'weight',
@@ -342,6 +351,7 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
       variants: Array.isArray(data.variants) ? data.variants : [],
       specifications: data.specifications || {},
       reorderLevel: Number(data.reorderLevel || 0),
+      paymentGatewayCost: normalizePgGatewayPercent(data.paymentGatewayCost),
     });
 
   const saveProductToDatabase = async (options: {
@@ -899,11 +909,19 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
         const safeData = normalizeFetchedProduct(data);
 
         console.log('[v0] Safe product data:', safeData);
-        setFormData({
+        const pricing = calculatePricing(safeData);
+        const withPricing = {
           ...safeData,
           status: data.status === 'draft' ? 'active' : safeData.status || 'active',
-        });
-        originalProductRef.current = safeData;
+          basePrice: pricing.basePrice,
+          sellingPriceInclGST: pricing.sellingPriceInclGST,
+          bankSettlementAmount: pricing.bankSettlementAmount,
+          cgst: pricing.cgst,
+          sgst: pricing.sgst,
+          igst: pricing.igst,
+        };
+        setFormData(withPricing);
+        originalProductRef.current = withPricing;
 
         const progressTab = data.formProgressTab as ProductFormTabId | undefined;
         if (progressTab && PRODUCT_FORM_TAB_ORDER.includes(progressTab)) {
@@ -1178,38 +1196,37 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
     }
   };
 
-  // Round up to next preferred price (e.g., 699, 749, 799, etc.)
+  // Round to preferred price endings (…49 / …99). e.g. 199.50 → 199, 645 → 649, 695 → 699
   const roundToNextPreferredPrice = (amount: number): number => {
     if (amount <= 0) return 0;
 
-    const base = Math.floor(amount / 100) * 100; // Get the hundred base (e.g., 600 for 695)
-    const remainder = amount % 100; // Get the remainder (e.g., 95 for 695)
+    // Paise-safe remainder — float % left 99.5 which skipped the old `<= 99` branch
+    const paise = Math.round(amount * 100);
+    const basePaise = Math.floor(paise / 10000) * 10000; // hundred rupees in paise
+    const remainderPaise = paise - basePaise;
+    const base = basePaise / 100;
 
-    if (remainder === 0) {
-      // If exactly on a hundred, return base + 49 (e.g., 600 -> 649)
+    if (remainderPaise === 0) {
       return base + 49;
-    } else if (remainder <= 49) {
-      // If remainder is 1-49, round to base + 49 (e.g., 645 -> 649)
-      return base + 49;
-    } else if (remainder <= 99) {
-      // If remainder is 50-99, round to next hundred - 1 (e.g., 695 -> 699, 750 -> 799)
-      return base + 100 - 1;
     }
-
-    return amount;
+    if (remainderPaise <= 4900) {
+      return base + 49;
+    }
+    // 50.00–99.99 → …99 (199.50 → 199)
+    return base + 99;
   };
 
   // Calculate pricing fields
   const calculatePricing = (data: Product) => {
     const productCost = data.productCost || 0;
     const forwardLogistics = data.forwardLogisticsCost || 0;
-    const pgCost = data.paymentGatewayCost || 0;
+    const pgPercent = normalizePgGatewayPercent(data.paymentGatewayCost);
     const expectedLoss = data.expectedLoss || 0;
     const targetProfit = data.targetProfit || 0;
     const gstRate = data.taxRate || 18; // Default to 18%
 
-    // Calculate base price (sum of all costs) - NO rounding, keep exact value
-    const basePrice = productCost + forwardLogistics + pgCost + expectedLoss + targetProfit;
+    // Base excludes PG — PG % is applied on final selling price at the end
+    const basePrice = productCost + forwardLogistics + expectedLoss + targetProfit;
 
     // Calculate GST amount = Base Price × GST %
     const gstAmount = (basePrice * gstRate) / 100;
@@ -1220,9 +1237,12 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
     // Round up ONLY the final selling price to next preferred price
     const sellingPriceInclGST = roundToNextPreferredPrice(sellingPriceBeforeRounding);
 
-    // Calculate Estimation Amount for bank Settlement
-    // Selling Price (Incl. GST) - Logistics - PG Price - Expected Loss
-    const bankSettlementAmount = sellingPriceInclGST - forwardLogistics - pgCost - expectedLoss;
+    // PG amount = Selling Price × selected gateway %
+    const pgAmount = (sellingPriceInclGST * pgPercent) / 100;
+
+    // Estimation Amount for bank Settlement
+    // Selling Price (Incl. GST) - Logistics - PG% amount - Expected Loss
+    const bankSettlementAmount = sellingPriceInclGST - forwardLogistics - pgAmount - expectedLoss;
 
     // Calculate CGST/SGST/IGST based on vendor state
     // For now, we'll assume same state = CGST+SGST, different state = IGST
@@ -2225,13 +2245,16 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
                               placeholder='Enter amount'
                             />
 
-                            <FormField
-                              label='Payment Gateway Cost'
-                              type='number'
-                              value={formatOptionalNumberInput(formData.paymentGatewayCost)}
-                              onChange={e => handleChange('paymentGatewayCost', parseOptionalNumberInput(e.target.value))}
-                              placeholder='Enter amount'
+                            <Dropdown
+                              labelMain='Payment Gateway Charges (%)'
+                              options={PG_GATEWAY_PERCENTS.map(p => ({ label: `${p}%`, value: String(p) }))}
+                              value={String(normalizePgGatewayPercent(formData.paymentGatewayCost))}
+                              onChange={option => handleChange('paymentGatewayCost', normalizePgGatewayPercent(option.value))}
+                              placeholder='Select PG %'
                             />
+                            <p className='text-xs text-slate-500 dark:text-slate-400 -mt-2'>
+                              Applied on final selling price at the end. Default 2%.
+                            </p>
 
                             <FormField
                               label='Expected Loss'
@@ -2268,7 +2291,7 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
                                 <span className='text-sm text-slate-500 dark:text-slate-400'>₹</span>
                               </div>
                               <p className='text-xs text-slate-500 dark:text-slate-400 mt-1'>
-                                Product Cost + Logistics + PG Cost + Expected Loss + Target Profit
+                                Product Cost + Logistics + Expected Loss + Target Profit (PG % applied later on selling price)
                               </p>
                             </div>
                           </div>
@@ -2402,7 +2425,14 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
                                   <span className='text-lg font-semibold text-purple-700 dark:text-purple-300'>₹</span>
                                 </div>
                                 <p className='text-xs text-slate-500 dark:text-slate-400 mt-1'>
-                                  Selling Price - Logistics - PG Cost - Expected Loss
+                                  Selling Price − Logistics − PG (
+                                  {normalizePgGatewayPercent(formData.paymentGatewayCost)}% = ₹
+                                  {(
+                                    ((formData.sellingPriceInclGST || 0) *
+                                      normalizePgGatewayPercent(formData.paymentGatewayCost)) /
+                                    100
+                                  ).toFixed(2)}
+                                  ) − Expected Loss
                                 </p>
                               </div>
                             </div>
@@ -3159,12 +3189,43 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
                           placeholder='Enter weight'
                         />
 
-                        <FormField
-                          label='Dimensions (L × W × H in cm)'
-                          value={formData.dimensions}
-                          onChange={e => handleChange('dimensions', e.target.value)}
-                          placeholder='e.g., 10 × 10 × 10'
-                        />
+                        <div>
+                          <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300'>
+                            Dimensions (L × W × H in cm)
+                          </label>
+                          <div className='grid grid-cols-3 gap-3'>
+                            {(['L', 'W', 'H'] as const).map((axis, index) => {
+                              const parts = String(formData.dimensions || '')
+                                .split(/\s*[x×*]\s*/i)
+                                .map(part => part.trim());
+                              const value = parts[index] || '';
+                              return (
+                                <Input
+                                  key={axis}
+                                  type='number'
+                                  min={0}
+                                  step='any'
+                                  inputMode='decimal'
+                                  placeholder={axis}
+                                  value={value}
+                                  onChange={e => {
+                                    const next = [...parts];
+                                    while (next.length < 3) next.push('');
+                                    next[index] = e.target.value;
+                                    const joined = next.every(part => !String(part).trim())
+                                      ? ''
+                                      : next.map(part => String(part).trim() || '0').join(' * ');
+                                    handleChange('dimensions', joined);
+                                  }}
+                                  className='border border-slate-200 dark:border-slate-600'
+                                />
+                              );
+                            })}
+                          </div>
+                          <p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>
+                            Enter length, width and height separately
+                          </p>
+                        </div>
                       </div>
 
                       {/* Additional Settings */}

@@ -53,7 +53,7 @@ export interface Product {
   // New pricing and GST fields
   productCost?: number; // Product Cost (Actual cost that vendor gets)
   forwardLogisticsCost?: number; // Forward Logistics Cost
-  paymentGatewayCost?: number; // Payment Gateway Cost
+  paymentGatewayCost?: number; // Payment Gateway % (2 | 4 | 6 | 8), applied on selling price
   expectedLoss?: number; // Expected Loss
   targetProfit?: number; // Target Profit
   basePrice?: number; // Base Price (Excl. GST) - auto calculated
