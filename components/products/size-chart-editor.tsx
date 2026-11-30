@@ -30,10 +30,17 @@ export function SizeChartEditor({
           <Ruler className='h-4 w-4 text-emerald-600' /> Add a size chart table
         </p>
         <p className='mt-1 text-xs text-slate-500'>
-          Customers see it as a table on the product page.
+          Customers see it as a table on the product page. Pick None for products with no size.
           {variantSizes.length > 0 && ` Rows start with this product's sizes: ${variantSizes.join(', ')}.`}
         </p>
         <div className='mt-3 flex flex-wrap gap-2'>
+          <button
+            type='button'
+            className={`${smallButton} border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200`}
+            onClick={() => onChange(null)}
+            aria-pressed='true'>
+            None
+          </button>
           {SIZE_CHART_TEMPLATES.map(template => (
             <button key={template.id} type='button' className={smallButton} onClick={() => onChange(createSizeChart(template.id, variantSizes))}>
               {template.label}
