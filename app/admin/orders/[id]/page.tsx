@@ -70,6 +70,22 @@ interface Order {
   pickupScheduledDate?: string | Date;
   pickupScheduledTime?: string;
   readyForPickupAt?: string | Date;
+  primaryDispatch?: {
+    vendorId?: string;
+    label?: string;
+    address1?: string;
+    address2?: string;
+    city?: string;
+    state?: string;
+    pinCode?: string;
+    country?: string;
+    phone?: string;
+    isPrimary?: boolean;
+    shiprocketVerified?: boolean;
+    shiprocketPickupCode?: string;
+    shiprocketSyncedAt?: string;
+    shiprocketSyncError?: string;
+  } | null;
   createdAt: string;
   updatedAt: string;
   referral?: {
@@ -1090,6 +1106,41 @@ export default function OrderDetailPage() {
                 })}
               </div>
             </Card>
+
+            {order.primaryDispatch && (
+              <Card className='border-green-500 bg-green-50/40 p-6'>
+                <div className='mb-3 flex flex-wrap items-center gap-2'>
+                  <h2 className='text-lg font-bold text-green-950 flex items-center gap-2'>
+                    <MapPin className='h-5 w-5 text-green-700' />
+                    Vendor Primary Warehouse / Dispatch Address
+                  </h2>
+                  <Badge className='bg-green-600 text-white hover:bg-green-600'>★ Primary</Badge>
+                </div>
+                <div className='text-sm space-y-1 text-slate-800'>
+                  <p className='font-semibold text-base text-slate-900'>{order.primaryDispatch.label}</p>
+                  <p>{order.primaryDispatch.address1}</p>
+                  {order.primaryDispatch.address2 ? <p>{order.primaryDispatch.address2}</p> : null}
+                  <p>
+                    {order.primaryDispatch.city}, {order.primaryDispatch.state} - {order.primaryDispatch.pinCode}
+                  </p>
+                  {order.primaryDispatch.phone ? <p>Phone: {order.primaryDispatch.phone}</p> : null}
+                  {order.primaryDispatch.shiprocketSyncedAt || order.primaryDispatch.shiprocketVerified ? (
+                    <p className='mt-2 flex items-center gap-1.5 text-xs font-medium text-green-700'>
+                      <span aria-hidden>✓</span>
+                      Shiprocket: Synced
+                      {order.primaryDispatch.shiprocketVerified ? ' • ready for pickup' : ''}
+                      {order.primaryDispatch.shiprocketPickupCode
+                        ? ` (${order.primaryDispatch.shiprocketPickupCode})`
+                        : ''}
+                    </p>
+                  ) : order.primaryDispatch.shiprocketSyncError ? (
+                    <p className='mt-2 text-xs text-amber-700'>Shiprocket: {order.primaryDispatch.shiprocketSyncError}</p>
+                  ) : (
+                    <p className='mt-2 text-xs text-slate-500'>Shiprocket: not synced yet</p>
+                  )}
+                </div>
+              </Card>
+            )}
 
             {/* Addresses */}
             <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>

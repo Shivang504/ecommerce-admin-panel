@@ -8,6 +8,7 @@ import { ObjectId } from 'mongodb';
 import { getUserFromRequest, isVendor, isAdmin } from '@/lib/auth';
 import { isShiprocketEnabled } from '@/lib/shiprocket-env';
 import { sanitizeOrderForApi, writeSystemLog } from '@/lib/system-log';
+import { getVendorById } from '@/lib/models/vendor';
 
 function orderApiPayload(order: any) {
   const safe = sanitizeOrderForApi(order);
@@ -16,6 +17,62 @@ function orderApiPayload(order: any) {
     ...safe,
     _id: order?._id?.toString?.() || safe._id?.toString?.() || safe._id,
   };
+}
+
+async function resolveOrderPrimaryDispatch(order: {
+  items?: Array<{ vendorId?: string | { toString(): string } }>;
+}) {
+  const vendorId = order.items
+    ?.map(item => (item.vendorId ? String(item.vendorId) : ''))
+    .find(Boolean);
+  if (!vendorId) return null;
+
+  try {
+    const vendor = await getVendorById(vendorId);
+    if (!vendor) return null;
+
+    const addresses = Array.isArray((vendor as any).pickupAddresses)
+      ? (vendor as any).pickupAddresses
+      : [];
+    const primary =
+      addresses.find((addr: any) => addr?.isDefault) ||
+      addresses[0] ||
+      ((vendor as any).address1 && (vendor as any).pinCode
+        ? {
+            label: (vendor as any).pickupLocation || (vendor as any).storeName || 'Primary Warehouse',
+            address1: (vendor as any).address1,
+            address2: (vendor as any).address2,
+            city: (vendor as any).city,
+            state: (vendor as any).state,
+            pinCode: String((vendor as any).pinCode).replace(/\D/g, '').slice(0, 6),
+            country: (vendor as any).country || 'India',
+            phone: (vendor as any).phone,
+            shiprocketVerified: false,
+          }
+        : null);
+
+    if (!primary?.address1 || !primary?.pinCode) return null;
+
+    return {
+      vendorId,
+      label: primary.label || (vendor as any).storeName || 'Primary Warehouse',
+      address1: primary.address1,
+      address2: primary.address2 || '',
+      city: primary.city || '',
+      state: primary.state || '',
+      pinCode: String(primary.pinCode).replace(/\D/g, '').slice(0, 6),
+      country: primary.country || 'India',
+      phone: primary.phone || (vendor as any).phone || '',
+      isPrimary: true,
+      shiprocketVerified: !!primary.shiprocketVerified,
+      shiprocketPickupCode: primary.shiprocketPickupCode || '',
+      shiprocketSyncedAt: primary.shiprocketSyncedAt || '',
+      shiprocketSyncError: primary.shiprocketSyncError || '',
+    };
+  } catch (error) {
+    console.warn('[Order GET] Could not resolve primary dispatch address:', error);
+    return null;
+  }
 }
 
 // GET - Get order details
@@ -119,9 +176,12 @@ export async function GET(
       details: { durationMs: Date.now() - started },
     });
 
+    const primaryDispatch = await resolveOrderPrimaryDispatch(order);
+    const payload = orderApiPayload(order);
+
     return NextResponse.json({
       success: true,
-      order: orderApiPayload(order),
+      order: payload ? { ...payload, primaryDispatch } : payload,
     });
   } catch (error: any) {
     console.error('[Admin Order API] Error fetching order:', error);
