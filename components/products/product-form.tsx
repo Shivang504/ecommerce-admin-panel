@@ -129,6 +129,7 @@ export function ProductForm({ product, onSave, onCancel }: ProductFormProps) {
   });
   const [activeTab, setActiveTab] = useState('basic');
   const [loading, setLoading] = useState(false);
+  const [weightUnit, setWeightUnit] = useState<'kg' | 'g'>('kg');
   const [categories, setCategories] = useState<any[]>([]);
   const [vendors, setVendors] = useState<any[]>([]);
 
@@ -952,15 +953,40 @@ export function ProductForm({ product, onSave, onCancel }: ProductFormProps) {
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Weight (kg)
+                  Weight
                 </label>
-                <Input
-                  type="number"
-                  value={formData.weight}
-                  onChange={(e) => handleChange('weight', parseFloat(e.target.value))}
-                  placeholder="0.00"
-                  className="bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600"
-                />
+                <div className="flex gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={
+                      weightUnit === 'g'
+                        ? Number(((Number(formData.weight) || 0) * 1000).toFixed(3))
+                        : formData.weight
+                    }
+                    onChange={(e) => {
+                      const n = parseFloat(e.target.value);
+                      if (Number.isNaN(n)) {
+                        handleChange('weight', 0);
+                        return;
+                      }
+                      handleChange('weight', weightUnit === 'g' ? n / 1000 : n);
+                    }}
+                    placeholder={weightUnit === 'g' ? '250' : '0.25'}
+                    className="bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600"
+                  />
+                  <select
+                    value={weightUnit}
+                    aria-label="Weight unit"
+                    className="h-10 w-[110px] shrink-0 rounded-md border border-slate-200 bg-white px-2 text-sm dark:border-slate-600 dark:bg-slate-700"
+                    onChange={(e) => setWeightUnit(e.target.value === 'g' ? 'g' : 'kg')}
+                  >
+                    <option value="kg">Kg</option>
+                    <option value="g">Gms</option>
+                  </select>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">Saved as kg for shipping</p>
               </div>
 
               <div>

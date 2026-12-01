@@ -314,6 +314,8 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [relatedProductsSearch, setRelatedProductsSearch] = useState('');
   const [isVendor, setIsVendor] = useState(false);
+  /** UI unit only — formData.weight always stored in kg for Shiprocket. */
+  const [weightUnit, setWeightUnit] = useState<'kg' | 'g'>('kg');
   const [currentVendorInfo, setCurrentVendorInfo] = useState<{ storeName: string; _id: string } | null>(null);
   const originalProductRef = useRef<any>(null);
 
@@ -922,6 +924,11 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
         };
         setFormData(withPricing);
         originalProductRef.current = withPricing;
+        if (typeof withPricing.weight === 'number' && withPricing.weight > 0 && withPricing.weight < 1) {
+          setWeightUnit('g');
+        } else {
+          setWeightUnit('kg');
+        }
 
         const progressTab = data.formProgressTab as ProductFormTabId | undefined;
         if (progressTab && PRODUCT_FORM_TAB_ORDER.includes(progressTab)) {
@@ -3181,13 +3188,54 @@ export function ProductFormPage({ productId }: ProductFormPageProps) {
                       <div className='space-y-4'>
                         <h3 className='text-xl font-semibold text-slate-900 dark:text-white'>Shipping Details</h3>
 
-                        <FormField
-                          label='Weight (kg)'
-                          type='number'
-                          value={formatOptionalNumberInput(formData.weight)}
-                          onChange={e => handleChange('weight', parseOptionalNumberInput(e.target.value))}
-                          placeholder='Enter weight'
-                        />
+                        <div>
+                          <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300'>
+                            Weight
+                          </label>
+                          <div className='flex gap-2'>
+                            <Input
+                              type='number'
+                              min={0}
+                              step='any'
+                              inputMode='decimal'
+                              value={
+                                formData.weight == null || Number.isNaN(Number(formData.weight))
+                                  ? ''
+                                  : weightUnit === 'g'
+                                    ? String(
+                                        Number(
+                                          (Math.round(Number(formData.weight) * 1000 * 1000) / 1000).toFixed(3)
+                                        )
+                                      )
+                                    : formatOptionalNumberInput(formData.weight)
+                              }
+                              onChange={e => {
+                                const parsed = parseOptionalNumberInput(e.target.value);
+                                if (parsed === undefined) {
+                                  handleChange('weight', undefined);
+                                  return;
+                                }
+                                handleChange('weight', weightUnit === 'g' ? parsed / 1000 : parsed);
+                              }}
+                              placeholder={weightUnit === 'g' ? 'e.g. 250' : 'e.g. 0.25'}
+                              className='border border-slate-200 dark:border-slate-600'
+                            />
+                            <select
+                              value={weightUnit}
+                              onChange={e => setWeightUnit(e.target.value === 'g' ? 'g' : 'kg')}
+                              aria-label='Weight unit'
+                              className='h-10 w-[110px] shrink-0 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 dark:border-slate-600 dark:bg-slate-700 dark:text-white'>
+                              <option value='kg'>Kg</option>
+                              <option value='g'>Gms</option>
+                            </select>
+                          </div>
+                          <p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>
+                            Shipping uses kilograms
+                            {typeof formData.weight === 'number' && !Number.isNaN(formData.weight)
+                              ? ` · saved as ${formData.weight} kg`
+                              : ''}
+                          </p>
+                        </div>
 
                         <div>
                           <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300'>
