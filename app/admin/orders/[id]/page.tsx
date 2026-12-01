@@ -1017,7 +1017,14 @@ export default function OrderDetailPage() {
                   return (
                     <div key={idx} className='border-b pb-4 last:border-b-0'>
                       <div className='flex gap-4'>
-                        {item.productImage && <img src={item.productImage} alt={item.productName} className='w-20 h-20 object-cover rounded' />}
+                        {(() => {
+                          const src =
+                            (item.productImage && String(item.productImage).trim()) ||
+                            (item.productId ? `/api/products/${item.productId}/image` : '');
+                          return src ? (
+                            <img src={src} alt={item.productName} className='w-20 h-20 object-cover rounded' />
+                          ) : null;
+                        })()}
                         <div className='flex-1'>
                           <h3 className='font-semibold'>{item.productName}</h3>
                           <p className='text-sm text-gray-500'>Quantity: {item.quantity}</p>
