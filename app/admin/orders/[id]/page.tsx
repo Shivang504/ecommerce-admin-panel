@@ -40,6 +40,9 @@ interface Order {
     shipping: number;
     tax: number;
     total: number;
+    codCharge?: number;
+    walletDiscount?: number;
+    loyaltyDiscount?: number;
   };
   coupon?: {
     code: string;
@@ -802,6 +805,15 @@ export default function OrderDetailPage() {
     );
   }
 
+  const customerPayable = Math.max(
+    0,
+    Number(order.pricing.subtotal || 0) -
+      Number(order.pricing.discount || 0) -
+      Number(order.pricing.walletDiscount || 0) -
+      Number(order.pricing.loyaltyDiscount || 0) +
+      Number(order.pricing.codCharge || 0)
+  );
+
   const canDownloadLabel =
     order.orderStatus === 'ready_for_pickup' ||
     order.orderStatus === 'shipped' ||
@@ -1206,13 +1218,15 @@ export default function OrderDetailPage() {
                     <span>-₹{order.pricing.discount.toFixed(2)}</span>
                   </div>
                 )}
-                <div className='flex justify-between'>
-                  <span>Shipping</span>
-                  <span>₹{order.pricing.shipping.toFixed(2)}</span>
-                </div>
+                {(order.pricing.codCharge || 0) > 0 && (
+                  <div className='flex justify-between'>
+                    <span>COD Charges</span>
+                    <span>₹{Number(order.pricing.codCharge).toFixed(2)}</span>
+                  </div>
+                )}
                 <div className='border-t pt-3 flex justify-between font-bold text-lg'>
                   <span>Total</span>
-                  <span>₹{order.pricing.total.toFixed(2)}</span>
+                  <span>₹{customerPayable.toFixed(2)}</span>
                 </div>
               </div>
             </Card>
