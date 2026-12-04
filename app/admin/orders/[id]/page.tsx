@@ -15,6 +15,7 @@ import { ArrowLeft, Package, CreditCard, Truck, MapPin, User, Calendar, Tag, Dow
 import { formatIndianDate } from '@/app/utils/helper';
 import { toast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
+import { LiveTrackingCard } from '@/components/orders/live-tracking-card';
 
 interface Order {
   _id: string;
@@ -1416,38 +1417,15 @@ export default function OrderDetailPage() {
               </Card>
             )}
 
-            {/* Tracking */}
-            {order.tracking && (
-              <Card className='p-6'>
-                <div className='flex items-center justify-between mb-4'>
-                  <h2 className='text-xl font-bold flex items-center gap-2'>
-                    <Truck className='h-5 w-5' />
-                    Tracking
-                  </h2>
-                </div>
-                <div className='space-y-2 text-sm'>
-                  {order.tracking.courierName && (
-                    <p>
-                      <span className='font-semibold'>Courier:</span> {order.tracking.courierName}
-                    </p>
-                  )}
-                  {order.tracking.trackingNumber && (
-                    <p>
-                      <span className='font-semibold'>Tracking #:</span> {order.tracking.trackingNumber}
-                    </p>
-                  )}
-                  {order.tracking.estimatedDelivery && (
-                    <p>
-                      <span className='font-semibold'>Est. Delivery:</span> {formatIndianDate(order.tracking.estimatedDelivery)}
-                    </p>
-                  )}
-                  {(order.tracking as any)?.labelGeneratedAt && (
-                    <p className='text-xs text-gray-500 mt-2'>
-                      Label generated: {formatIndianDate((order.tracking as any).labelGeneratedAt)}
-                    </p>
-                  )}
-                </div>
-              </Card>
+            {(order.tracking?.shiprocketShipmentId || order.tracking?.trackingNumber) && (
+              <LiveTrackingCard
+                orderId={orderId}
+                initial={{
+                  courierName: order.tracking?.courierName,
+                  trackingNumber: order.tracking?.trackingNumber,
+                  estimatedDelivery: order.tracking?.estimatedDelivery,
+                }}
+              />
             )}
 
             {/* Notes */}
