@@ -103,7 +103,8 @@ export function ShipmentTrackingPanel({
   const currentStatus = data.currentStatus || orderStatus;
   const activeStage = stageIndex(currentStatus);
   const events = data.events || [];
-  const mapLocation = data.currentLocation || data.destination;
+  // Never label the customer's destination as the courier's live location.
+  const mapLocation = data.currentLocation;
   const mapUrl = mapLocation
     ? `https://maps.google.com/maps?q=${encodeURIComponent(mapLocation)}&z=11&output=embed`
     : '';

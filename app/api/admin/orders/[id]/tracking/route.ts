@@ -48,6 +48,11 @@ export async function GET(
     }
 
     const trackingNumber = order.tracking?.trackingNumber || '';
+    const events = result.trackingData?.events || [];
+    const currentLocation =
+      result.trackingData?.currentLocation ||
+      events.find((event: any) => event.location)?.location ||
+      '';
     return NextResponse.json({
       shipmentId,
       courierName: order.tracking?.courierName || '',
@@ -58,7 +63,7 @@ export async function GET(
           ? `https://shiprocket.co/tracking/${encodeURIComponent(trackingNumber)}`
           : ''),
       currentStatus: result.currentStatus || result.status || '',
-      currentLocation: result.trackingData?.currentLocation || '',
+      currentLocation,
       destination: [
         order.shippingAddress?.city,
         order.shippingAddress?.state,
@@ -67,7 +72,7 @@ export async function GET(
       ].filter(Boolean).join(', '),
       estimatedDelivery:
         result.trackingData?.estimatedDelivery || order.tracking?.estimatedDelivery || null,
-      events: result.trackingData?.events || [],
+      events,
       refreshedAt: new Date().toISOString(),
     });
   } catch (error: any) {
