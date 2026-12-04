@@ -1014,6 +1014,76 @@ export default function OrderDetailPage() {
           </Card>
         )}
 
+        <section className='grid gap-6 lg:grid-cols-3'>
+          <Card className='p-6'>
+            <h2 className='flex items-center gap-2 text-lg font-bold text-slate-950'>
+              <MapPin className='h-5 w-5 text-violet-700' />
+              Shipping address
+            </h2>
+            <div className='mt-4 space-y-1 text-sm text-slate-600'>
+              <p className='font-semibold text-slate-950'>{order.shippingAddress.name}</p>
+              <p>{order.shippingAddress.street}</p>
+              <p>{order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode}</p>
+              <p>{order.shippingAddress.country}</p>
+              <p className='pt-2'>Phone: {order.shippingAddress.phone}</p>
+              <p>Email: {order.shippingAddress.email}</p>
+            </div>
+          </Card>
+
+          <Card className='p-6'>
+            <h2 className='flex items-center gap-2 text-lg font-bold text-slate-950'>
+              <CreditCard className='h-5 w-5 text-violet-700' />
+              Billing address
+            </h2>
+            <div className='mt-4 space-y-1 text-sm text-slate-600'>
+              <p className='font-semibold text-slate-950'>{order.billingAddress.name}</p>
+              <p>{order.billingAddress.street}</p>
+              <p>{order.billingAddress.city}, {order.billingAddress.state} {order.billingAddress.postalCode}</p>
+              <p>{order.billingAddress.country}</p>
+              <p className='pt-2'>Phone: {order.billingAddress.phone}</p>
+              <p>Email: {order.billingAddress.email}</p>
+            </div>
+          </Card>
+
+          <Card className='p-6'>
+            <h2 className='flex items-center gap-2 text-lg font-bold text-slate-950'>
+              <User className='h-5 w-5 text-violet-700' />
+              Customer
+            </h2>
+            <div className='mt-4 space-y-2 text-sm text-slate-600'>
+              <p className='text-base font-semibold text-slate-950'>{order.customerName}</p>
+              <p>{order.customerEmail}</p>
+              <p>{order.customerPhone}</p>
+              {order.referral?.influencerName && (
+                <div className='mt-4 rounded-lg bg-violet-50 p-4 text-violet-900'>
+                  <p className='font-semibold'>Influencer referral</p>
+                  <p>{order.referral.influencerName}</p>
+                  {order.referral.code && <p className='text-xs'>Code: {order.referral.code}</p>}
+                </div>
+              )}
+            </div>
+          </Card>
+        </section>
+
+        {(order.tracking?.shiprocketShipmentId || order.tracking?.trackingNumber) && (
+          <ShipmentTrackingPanel
+            orderId={orderId}
+            orderNumber={order.orderNumber}
+            orderStatus={order.orderStatus}
+            initial={{
+              courierName: order.tracking?.courierName,
+              trackingNumber: order.tracking?.trackingNumber,
+              estimatedDelivery: order.tracking?.estimatedDelivery,
+              destination: [
+                order.shippingAddress?.city,
+                order.shippingAddress?.state,
+                order.shippingAddress?.postalCode,
+                order.shippingAddress?.country,
+              ].filter(Boolean).join(', '),
+            }}
+          />
+        )}
+
         <div className='grid grid-cols-1 lg:grid-cols-3 gap-6'>
           {/* Main Content */}
           <div className='lg:col-span-2 space-y-6'>
@@ -1163,7 +1233,7 @@ export default function OrderDetailPage() {
             )}
 
             {/* Addresses */}
-            <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
+            <div className='hidden'>
               <Card className='p-6'>
                 <h2 className='text-xl font-bold mb-4 flex items-center gap-2'>
                   <MapPin className='h-5 w-5' />
@@ -1356,7 +1426,7 @@ export default function OrderDetailPage() {
             )}
 
             {/* Customer Information */}
-            <Card className='p-6'>
+            <Card className='hidden'>
               <h2 className='text-xl font-bold mb-4 flex items-center gap-2'>
                 <User className='h-5 w-5' />
                 Customer
@@ -1426,27 +1496,6 @@ export default function OrderDetailPage() {
             )}
           </div>
         </div>
-
-        {(order.tracking?.shiprocketShipmentId || order.tracking?.trackingNumber) && (
-          <div className='mt-6'>
-            <ShipmentTrackingPanel
-              orderId={orderId}
-              orderNumber={order.orderNumber}
-              orderStatus={order.orderStatus}
-              initial={{
-                courierName: order.tracking?.courierName,
-                trackingNumber: order.tracking?.trackingNumber,
-                estimatedDelivery: order.tracking?.estimatedDelivery,
-                destination: [
-                  order.shippingAddress?.city,
-                  order.shippingAddress?.state,
-                  order.shippingAddress?.postalCode,
-                  order.shippingAddress?.country,
-                ].filter(Boolean).join(', '),
-              }}
-            />
-          </div>
-        )}
 
         {/* Update Status Dialog */}
         <Dialog open={showStatusDialog} onOpenChange={setShowStatusDialog}>
