@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { getUserFromRequest, isVendor } from '@/lib/auth';
+import { getUserFromRequest, isAdmin } from '@/lib/auth';
 import { ObjectId } from 'mongodb';
 
-export const revalidate = 60; // Cache for 60 seconds
+export const dynamic = 'force-dynamic';
 
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -52,20 +52,19 @@ export async function GET(request: NextRequest) {
   try {
     const { db } = await connectToDatabase();
     const currentUser = getUserFromRequest(request);
+    if (!currentUser) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (!isAdmin(currentUser)) {
+      return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+    }
     const monthParam = request.nextUrl.searchParams.get('month');
     const { y, m, monthStart, monthEnd, prevMonthStart, prevMonthEnd, monthKey, monthLabel, canGoNext } =
       resolveDashboardMonth(monthParam);
 
-    // Build filters based on user role
+    // Admin dashboard always covers the complete marketplace.
     const productFilter: any = { status: { $in: ['active', 'Active', 'Published'] } };
     const orderFilter: any = {};
-    const vendorFilter: any = {};
-
-    if (currentUser && isVendor(currentUser)) {
-      productFilter.vendorId = currentUser.id;
-      orderFilter['items.vendorId'] = currentUser.id;
-      vendorFilter._id = new ObjectId(currentUser.id);
-    }
 
     const orderInMonth = { ...orderFilter, createdAt: { $gte: monthStart, $lte: monthEnd } };
     const orderInPrevMonth = { ...orderFilter, createdAt: { $gte: prevMonthStart, $lte: prevMonthEnd } };
@@ -124,14 +123,10 @@ export async function GET(request: NextRequest) {
       db.collection('products').countDocuments(productFilter),
       
       // Total customers (only for admins)
-      currentUser && isVendor(currentUser)
-        ? Promise.resolve(0)
-        : db.collection('users').countDocuments({ role: 'customer' }).catch(() => 0),
+      db.collection('customers').countDocuments({}).catch(() => 0),
       
       // Total vendors (only for admins)
-      currentUser && isVendor(currentUser)
-        ? Promise.resolve(0)
-        : db.collection('users').countDocuments({ role: 'vendor' }).catch(() => 0),
+      db.collection('vendors').countDocuments({}).catch(() => 0),
       
       // Revenue data for 7 months ending at selected month
       (async () => {
@@ -153,8 +148,8 @@ export async function GET(request: NextRequest) {
               {
                 $group: {
                   _id: null,
-                  income: { $sum: '$total' },
-                  expense: { $sum: { $ifNull: ['$shipping', 0] } }
+                  income: { $sum: { $ifNull: ['$pricing.total', 0] } },
+                  expense: { $sum: { $ifNull: ['$pricing.shipping', 0] } }
                 }
               }
             ])
@@ -226,10 +221,11 @@ export async function GET(request: NextRequest) {
           {
             $group: {
               _id: '$items.vendorId',
-              orderCount: { $sum: 1 },
+              orderIds: { $addToSet: '$_id' },
               revenue: { $sum: { $multiply: ['$items.price', '$items.quantity'] } }
             }
           },
+          { $addFields: { orderCount: { $size: '$orderIds' } } },
           { $sort: { revenue: -1 } },
           { $limit: 5 }
         ])
@@ -244,9 +240,9 @@ export async function GET(request: NextRequest) {
           
           if (vendorIds.length === 0) return [];
           
-          const vendorDocs = await db.collection('users')
-            .find({ _id: { $in: vendorIds }, role: 'vendor' })
-            .project({ _id: 1, name: 1, email: 1 })
+          const vendorDocs = await db.collection('vendors')
+            .find({ _id: { $in: vendorIds } })
+            .project({ _id: 1, name: 1, ownerName: 1, storeName: 1, email: 1 })
             .toArray();
           
           const vendorMap = new Map(vendorDocs.map(v => [v._id.toString(), v]));
@@ -254,7 +250,7 @@ export async function GET(request: NextRequest) {
           return vendors.map(v => {
             const vendor = vendorMap.get(v._id?.toString() || '');
             return {
-              supplier: vendor?.name || 'Unknown Vendor',
+              supplier: vendor?.storeName || vendor?.name || vendor?.ownerName || 'Unknown Vendor',
               products: `${v.orderCount} orders`,
               nextShipment: 'N/A', // Can be calculated from pending orders
               contact: vendor?.email || 'N/A',
@@ -274,8 +270,8 @@ export async function GET(request: NextRequest) {
           orderNumber: 1,
           customerName: 1,
           customerEmail: 1,
-          items: { $slice: ['$items', 1] },
-          total: 1,
+          items: { $slice: 1 },
+          pricing: 1,
           orderStatus: 1,
           createdAt: 1
         })
@@ -283,8 +279,8 @@ export async function GET(request: NextRequest) {
         .then(orders => orders.map(order => ({
           id: order.orderNumber || order._id.toString().slice(-6).toUpperCase(),
           customer: order.customerName || order.customerEmail || 'Unknown',
-          product: order.items?.[0]?.name || 'Multiple items',
-          price: order.total || 0,
+          product: order.items?.[0]?.productName || 'Multiple items',
+          price: order.pricing?.total || 0,
           status: order.orderStatus || 'pending'
         }))),
       
@@ -302,7 +298,7 @@ export async function GET(request: NextRequest) {
           {
             $group: {
               _id: '$items.productId',
-              name: { $first: '$items.name' },
+              name: { $first: '$items.productName' },
               totalSold: { $sum: '$items.quantity' },
               revenue: { $sum: { $multiply: ['$items.price', '$items.quantity'] } }
             }
@@ -426,9 +422,7 @@ export async function GET(request: NextRequest) {
         totalOrders
       }
     }, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120'
-      }
+      headers: { 'Cache-Control': 'private, no-store' }
     });
   } catch (error: any) {
     console.error('[Dashboard API] Error:', error);
