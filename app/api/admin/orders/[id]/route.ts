@@ -75,6 +75,42 @@ async function resolveOrderPrimaryDispatch(order: {
   }
 }
 
+interface ShiprocketSyncPayload {
+  attempted: boolean;
+  enabled: boolean;
+  success: boolean;
+  error?: string;
+  warning?: string;
+  shipmentId?: number;
+  shiprocketOrderId?: number;
+  awbCode?: string;
+  courierName?: string;
+}
+
+async function saveShiprocketSync(orderId: string, sync: ShiprocketSyncPayload) {
+  const { db } = await connectToDatabase();
+  await db.collection('orders').updateOne(
+    { _id: new ObjectId(orderId) },
+    { $set: { shiprocketSync: { ...sync, at: new Date() }, updatedAt: new Date() } }
+  );
+}
+
+function readyForPickupFailedResponse(
+  currentOrder: Record<string, unknown>,
+  error: string,
+  shiprocket: ShiprocketSyncPayload
+) {
+  return NextResponse.json(
+    {
+      success: false,
+      error,
+      shiprocket,
+      order: orderApiPayload(currentOrder),
+    },
+    { status: 422 }
+  );
+}
+
 // GET - Get order details
 export async function GET(
   request: NextRequest,
@@ -429,14 +465,17 @@ export async function PUT(
         details: { from: currentOrder.orderStatus, to: orderStatus },
       });
       
-      await updateOrderStatus(id, orderStatus, adminNotes);
-
       const statusNormalized = String(orderStatus || '')
         .trim()
         .toLowerCase()
         .replace(/\s+/g, '_');
       const isReadyForPickup = statusNormalized === 'ready_for_pickup';
       const shiprocketOn = isShiprocketEnabled();
+      const deferStatusUpdate = isReadyForPickup && shiprocketOn;
+
+      if (!deferStatusUpdate) {
+        await updateOrderStatus(id, orderStatus, adminNotes);
+      }
 
       if (isReadyForPickup && !shiprocketOn) {
         console.warn(
@@ -471,6 +510,7 @@ export async function PUT(
             requestShiprocketPickup,
             getShiprocketShipmentDetails,
             isCanceledShiprocketStatus,
+            generateShiprocketAWB,
           } = await import('@/lib/shiprocket');
           const { db } = await connectToDatabase();
           
@@ -770,6 +810,31 @@ export async function PUT(
                   shipmentId: shiprocketResult.shipmentId,
                 });
               }
+
+              if (!awbCode) {
+                const awbError =
+                  awbResult?.error ||
+                  'Shiprocket created the shipment but could not assign an AWB. Retry Ready for Pickup after resolving the courier error.';
+                const sync: ShiprocketSyncPayload = {
+                  attempted: true,
+                  enabled: true,
+                  success: false,
+                  error: awbError,
+                  shipmentId: shiprocketResult.shipmentId,
+                  shiprocketOrderId:
+                    awbResult?.orderId || shiprocketResult.shiprocketOrderId,
+                  courierName: assignedCourierName,
+                };
+                await updateTrackingInfo(id, {
+                  ...currentOrder.tracking,
+                  shiprocketShipmentId: shiprocketResult.shipmentId,
+                  shiprocketOrderId:
+                    awbResult?.orderId || shiprocketResult.shiprocketOrderId,
+                  courierName: assignedCourierName,
+                });
+                await saveShiprocketSync(id, sync);
+                return readyForPickupFailedResponse(currentOrder, awbError, sync);
+              }
               
               // Download and store shipping label PDF
               let labelPdfUrl: string | undefined = undefined;
@@ -815,6 +880,7 @@ export async function PUT(
               const pickupResult = await requestShiprocketPickup(shiprocketResult.shipmentId);
               
               if (pickupResult.success) {
+                await updateOrderStatus(id, orderStatus, adminNotes);
                 // Store pickup schedule in order and ensure tracking info is updated
                 await db.collection('orders').updateOne(
                   { _id: new ObjectId(id) },
@@ -872,27 +938,83 @@ export async function PUT(
                 });
               } else {
                 const pickupEndTime = Date.now();
+                const pickupError = pickupResult.error || 'Pickup scheduling failed';
                 console.error('[Ready for Pickup] ❌ Pickup Scheduling Failed:', {
-                  error: pickupResult.error,
+                  error: pickupError,
                   shipmentId: shiprocketResult.shipmentId,
                   duration: `${pickupEndTime - pickupStartTime}ms`,
                 });
                 console.log('[Ready for Pickup] ==========================================');
+                const sync: ShiprocketSyncPayload = {
+                  attempted: true,
+                  enabled: true,
+                  success: false,
+                  error: pickupError,
+                  shipmentId: shiprocketResult.shipmentId,
+                  awbCode,
+                  courierName: assignedCourierName,
+                };
+                await saveShiprocketSync(id, sync);
+                return readyForPickupFailedResponse(currentOrder, pickupError, sync);
               }
             } else {
               const pickupEndTime = Date.now();
+              const creationError =
+                shiprocketResult.error || 'Shiprocket order creation failed';
               console.error('[Ready for Pickup] ❌ Shiprocket order creation failed - cannot proceed:', {
-                error: shiprocketResult.error,
+                error: creationError,
                 duration: `${pickupEndTime - pickupStartTime}ms`,
               });
               console.log('[Ready for Pickup] ==========================================');
+              const sync: ShiprocketSyncPayload = {
+                attempted: true,
+                enabled: true,
+                success: false,
+                error: creationError,
+              };
+              await saveShiprocketSync(id, sync);
+              return readyForPickupFailedResponse(currentOrder, creationError, sync);
             }
           } else {
-            // Shipment already exists, just request pickup
-            console.log('[Ready for Pickup] ℹ️ Shipment already exists, scheduling pickup only...');
+            // Reuse the existing shipment, but never schedule pickup without an AWB.
+            let existingAwbCode =
+              (currentOrder.tracking as any)?.awbCode ||
+              currentOrder.tracking?.trackingNumber;
+            if (!existingAwbCode) {
+              console.log('[Ready for Pickup] Existing shipment has no AWB — retrying assignment', {
+                shipmentId: existingShipmentId,
+              });
+              const awbResult = await generateShiprocketAWB(Number(existingShipmentId));
+              if (!awbResult.success || !awbResult.awbCode) {
+                const awbError =
+                  awbResult.error ||
+                  'Shiprocket shipment is still NEW because no courier AWB could be assigned.';
+                const sync: ShiprocketSyncPayload = {
+                  attempted: true,
+                  enabled: true,
+                  success: false,
+                  error: awbError,
+                  shipmentId: Number(existingShipmentId),
+                  courierName: awbResult.courierName,
+                };
+                await saveShiprocketSync(id, sync);
+                return readyForPickupFailedResponse(currentOrder, awbError, sync);
+              }
+              existingAwbCode = awbResult.awbCode;
+              await updateTrackingInfo(id, {
+                ...currentOrder.tracking,
+                shiprocketShipmentId: Number(existingShipmentId),
+                trackingNumber: awbResult.awbCode,
+                courierName:
+                  awbResult.courierName || currentOrder.tracking?.courierName,
+              });
+            }
+
+            console.log('[Ready for Pickup] ℹ️ Shipment and AWB exist, scheduling pickup...');
             const pickupResult = await requestShiprocketPickup(existingShipmentId);
             
             if (pickupResult.success) {
+              await updateOrderStatus(id, orderStatus, adminNotes);
               await db.collection('orders').updateOne(
                 { _id: new ObjectId(id) },
                 {
@@ -915,12 +1037,23 @@ export async function PUT(
               console.log('[Ready for Pickup] ==========================================');
             } else {
               const pickupEndTime = Date.now();
+              const pickupError = pickupResult.error || 'Pickup scheduling failed';
               console.error('[Ready for Pickup] ❌ Pickup Rescheduling Failed:', {
-                error: pickupResult.error,
+                error: pickupError,
                 shipmentId: existingShipmentId,
                 duration: `${pickupEndTime - pickupStartTime}ms`,
               });
               console.log('[Ready for Pickup] ==========================================');
+              const sync: ShiprocketSyncPayload = {
+                attempted: true,
+                enabled: true,
+                success: false,
+                error: pickupError,
+                shipmentId: Number(existingShipmentId),
+                awbCode: existingAwbCode,
+              };
+              await saveShiprocketSync(id, sync);
+              return readyForPickupFailedResponse(currentOrder, pickupError, sync);
             }
           }
         } catch (shiprocketError: any) {
@@ -932,7 +1065,15 @@ export async function PUT(
             duration: `${pickupEndTime - pickupStartTime}ms`,
           });
           console.log('[Ready for Pickup] ==========================================');
-          // Don't fail the status update if Shiprocket call fails
+          const error = shiprocketError?.message || String(shiprocketError);
+          const sync: ShiprocketSyncPayload = {
+            attempted: true,
+            enabled: true,
+            success: false,
+            error,
+          };
+          await saveShiprocketSync(id, sync);
+          return readyForPickupFailedResponse(currentOrder, error, sync);
         }
       }
       

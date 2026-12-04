@@ -15,7 +15,7 @@ import { ArrowLeft, Package, CreditCard, Truck, MapPin, User, Calendar, Tag, Dow
 import { formatIndianDate } from '@/app/utils/helper';
 import { toast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
-import { LiveTrackingCard } from '@/components/orders/live-tracking-card';
+import { ShipmentTrackingPanel } from '@/components/orders/shipment-tracking-panel';
 
 interface Order {
   _id: string;
@@ -1429,8 +1429,10 @@ export default function OrderDetailPage() {
 
         {(order.tracking?.shiprocketShipmentId || order.tracking?.trackingNumber) && (
           <div className='mt-6'>
-            <LiveTrackingCard
+            <ShipmentTrackingPanel
               orderId={orderId}
+              orderNumber={order.orderNumber}
+              orderStatus={order.orderStatus}
               initial={{
                 courierName: order.tracking?.courierName,
                 trackingNumber: order.tracking?.trackingNumber,
