@@ -1150,9 +1150,8 @@ export async function PUT(
         }
       }
       
-      // Send email notification for status change (fire and forget)
+      // Await delivery so serverless runtimes do not stop before the email is sent.
       // Note: Cancellation emails are already sent in the cancellation handler above
-      setImmediate(async () => {
       try {
         const updatedOrderForEmail = await getOrderById(id);
         if (updatedOrderForEmail) {
@@ -1175,21 +1174,24 @@ export async function PUT(
               // Invoice is available as HTML at /api/invoice/[orderId] for shipped/delivered orders
               // Email already contains link to download invoice, no PDF attachment needed
 
-            await sendEmail({
+            const emailSent = await sendEmail({
               category: 'order',
               to: updatedOrderForEmail.customerEmail,
               subject: `Order Status Update - ${updatedOrderForEmail.orderNumber}`,
               html: emailHTML,
             });
 
-            console.log('[Admin Order API] Status update email sent to:', updatedOrderForEmail.customerEmail);
+            if (emailSent) {
+              console.log('[Admin Order API] Status update email sent to:', updatedOrderForEmail.customerEmail);
+            } else {
+              console.error('[Admin Order API] Status update email failed for:', updatedOrderForEmail.customerEmail);
+            }
           }
         }
       } catch (emailError) {
         console.error('[Admin Order API] Error sending status update email:', emailError);
         // Don't fail the update if email fails
       }
-      });
     }
 
     // Update payment status
