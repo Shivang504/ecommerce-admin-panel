@@ -152,8 +152,8 @@ export function ShipmentTrackingPanel({
 
   return (
     <Card className='overflow-hidden border-violet-200'>
-      <header className='flex flex-wrap items-center justify-between gap-4 border-b border-violet-200 bg-violet-50 px-6 py-4'>
-        <div className='flex items-center gap-3'>
+      <header className='flex flex-col gap-4 border-b border-violet-200 bg-violet-50 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between'>
+        <div className='flex flex-wrap items-center gap-3'>
           <Truck className='h-6 w-6 text-violet-700' />
           <div>
             <h2 className='text-xl font-bold text-slate-950'>Order tracking</h2>
@@ -180,8 +180,9 @@ export function ShipmentTrackingPanel({
         </div>
       </header>
 
-      <div className='p-6'>
-        <ol className='grid grid-cols-5 gap-2' aria-label='Shipment progress'>
+      <div className='p-4 sm:p-6'>
+        <div className='overflow-x-auto pb-2'>
+        <ol className='grid min-w-[620px] grid-cols-5 gap-2' aria-label='Shipment progress'>
           {stages.map((stage, index) => {
             const complete = index <= activeStage;
             const active = index === activeStage;
@@ -215,6 +216,7 @@ export function ShipmentTrackingPanel({
             );
           })}
         </ol>
+        </div>
 
         {error && (
           <div className='mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900'>

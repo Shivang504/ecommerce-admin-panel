@@ -23,8 +23,8 @@ export function TopBar() {
   const [userData, setUserData] = useState<{ name: string; email: string } | null>(null);
   const [mounted, setMounted] = useState(false);
 
-  const primaryColor = settings.primaryColor || '#16a34a';
-  const accentColor = settings.accentColor || '#0f172a';
+  const primaryColor = '#6d28d9';
+  const accentColor = '#8b5cf6';
   const tagline = settings.tagline;
   const siteName = settings.siteName;
 
@@ -63,35 +63,34 @@ export function TopBar() {
   if (!mounted) return null;
 
   return (
-    <header className='bg-white border-b border-gray-200 px-6 py-4 sticky top-0 z-40'>
-      <div className='flex items-center justify-between'>
+    <header className='sticky top-0 z-30 border-b border-violet-100 bg-white/95 px-4 py-3 backdrop-blur sm:px-6'>
+      <div className='flex items-center justify-between gap-4'>
         {/* LEFT SIDE SEARCH */}
-        <div className='flex flex-col w-full max-w-2xl'>
+        <div className='flex w-full max-w-2xl flex-col'>
           <div className='relative'>
-            <Search className='absolute left-3 top-1/2 -translate-y-1/2 text-gray-400' size={20} />
+            <Search className='absolute left-3 top-1/2 -translate-y-1/2 text-slate-400' size={18} />
 
             <input
               type='text'
-              placeholder='Search...'
-              className='w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg
-                         focus:outline-none focus:ring-2'
+              placeholder='Search products, orders, vendors...'
+              className='w-full rounded-full border border-violet-100 bg-violet-50/50 py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2'
               style={searchInputStyle}
             />
 
-            <div className='absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm'>⌘</div>
+            <div className='absolute right-3 top-1/2 hidden -translate-y-1/2 text-xs text-slate-400 sm:block'>⌘ K</div>
           </div>
         </div>
 
         {/* RIGHT SIDE ICONS */}
-        <div className='flex items-center space-x-4 ml-6'>
+        <div className='ml-1 flex shrink-0 items-center gap-1 sm:gap-2'>
           {/* Help */}
-          <button className='p-2 hover:bg-gray-100 rounded-lg cursor-pointer' title='Help'>
-            <HelpCircle size={20} className='text-gray-600' />
+          <button className='cursor-pointer rounded-full p-2 hover:bg-violet-50' title='Help'>
+            <HelpCircle size={20} className='text-slate-600' />
           </button>
 
           {/* Docs */}
-          <button className='p-2 hover:bg-gray-100 rounded-lg cursor-pointer' title='Documentation'>
-            <FileText size={20} className='text-gray-600' />
+          <button className='hidden cursor-pointer rounded-full p-2 hover:bg-violet-50 sm:block' title='Documentation'>
+            <FileText size={20} className='text-slate-600' />
           </button>
 
           {/* Notifications */}
@@ -100,8 +99,8 @@ export function TopBar() {
           {/* SETTINGS DROPDOWN PREVIEW */}
           <SettingsDropdown>
             <SettingsTrigger asChild>
-              <button className='p-2 hover:bg-gray-100 rounded-lg cursor-pointer'>
-                <Settings size={20} className='text-gray-600' />
+              <button className='hidden cursor-pointer rounded-full p-2 hover:bg-violet-50 sm:block'>
+                <Settings size={20} className='text-slate-600' />
               </button>
             </SettingsTrigger>
 
@@ -146,9 +145,9 @@ export function TopBar() {
           {/* USER DROPDOWN */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className='flex items-center gap-3 pl-4 border-l border-none cursor-pointer'>
+              <button className='ml-1 flex cursor-pointer items-center gap-2 rounded-full border border-violet-100 bg-white py-1.5 pl-1.5 pr-3 shadow-sm transition hover:bg-violet-50'>
                 <div
-                  className='w-10 h-10 rounded-full font-semibold flex items-center justify-center text-white text-sm'
+                  className='flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold text-white'
                   style={{ background: `${primaryColor}` }}>
                   {userData ? getInitials(userData.name) : 'A'}
                 </div>

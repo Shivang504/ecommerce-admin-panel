@@ -17,7 +17,7 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { settings } = useSettings();
-  const primaryColor = settings.primaryColor || '#22c55e';
+  const primaryColor = '#6d28d9';
   const siteName = settings.siteName || 'E-commerce';
   const tagline = settings.tagline;
 
@@ -74,7 +74,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className='min-h-screen bg-slate-50 dark:bg-slate-900 flex items-center justify-center p-4'>
+    <div className='relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f8f7fb] p-4'>
+      <div className='pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-violet-300/25 blur-3xl' />
+      <div className='pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-emerald-200/25 blur-3xl' />
       <div className='w-full max-w-md'>
         <div className='text-center mb-8 space-y-2'>
           {settings.logo ? (
@@ -94,7 +96,7 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <Card className='bg-white dark:bg-slate-800 border-0 shadow-xl rounded-2xl'>
+        <Card className='rounded-2xl border border-violet-100 bg-white shadow-[0_22px_60px_rgba(47,27,67,0.14)]'>
           <div className='p-8'>
             <h2 className='text-2xl font-bold text-slate-900 dark:text-white mb-6'>Admin Sign In</h2>
 
@@ -113,7 +115,7 @@ export default function LoginPage() {
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                   placeholder='alice.admin@example.com'
-                  className='w-full h-12 bg-blue-50 dark:bg-slate-700 border-blue-100 dark:border-slate-600 rounded-lg'
+                  className='h-12 w-full rounded-lg border-violet-100 bg-violet-50/60'
                   disabled={loading}
                 />
               </div>
@@ -126,7 +128,7 @@ export default function LoginPage() {
                     value={password}
                     onChange={e => setPassword(e.target.value)}
                     placeholder='••••••••'
-                    className='w-full h-12 pr-10 bg-blue-50 dark:bg-slate-700 border-blue-100 dark:border-slate-600 rounded-lg'
+                    className='h-12 w-full rounded-lg border-violet-100 bg-violet-50/60 pr-10'
                     disabled={loading}
                   />
                   <button
@@ -147,7 +149,7 @@ export default function LoginPage() {
                     Remember me
                   </label>
                 </div>
-                <Link href='/forgot-password' className='text-sm font-medium text-orange-500 hover:text-orange-600'>
+                <Link href='/forgot-password' className='text-sm font-semibold text-violet-700 hover:text-violet-800'>
                   Forgot Password?
                 </Link>
               </div>

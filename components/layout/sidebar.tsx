@@ -145,8 +145,8 @@ export function Sidebar() {
     localStorage.setItem('sidebarOpen', String(newState));
   };
 
-  const primaryColor = settings.primaryColor || '#22C55E';
-  const accentColor = settings.accentColor || '#16A34A';
+  const primaryColor = '#6D28D9';
+  const accentColor = '#8B5CF6';
 
   const brandBadgeStyle = useMemo(
     () => ({
@@ -581,8 +581,8 @@ export function Sidebar() {
 
   return (
     <aside
-      className={`${isOpen ? 'w-64' : 'w-20'} min-h-screen flex flex-col transition-all duration-300 bg-white border-r border-gray-200`}>
-      <div className='p-4 flex items-center justify-between border-gray-200'>
+      className={`app-sidebar ${isOpen ? 'w-64' : 'w-20'} z-40 flex min-h-screen shrink-0 flex-col border-r border-violet-100 bg-white shadow-[4px_0_24px_rgba(47,27,67,0.04)] transition-all duration-300`}>
+      <div className='flex min-h-16 items-center justify-between border-b border-violet-100 p-4'>
         {isOpen ? (
           <>
             <div className='flex items-center gap-2.5'>
@@ -604,7 +604,10 @@ export function Sidebar() {
               {loading ? (
                 <div className='h-4 w-24 bg-gray-200 rounded animate-pulse' />
               ) : (
-                <span className='text-gray-900 font-bold text-base truncate'>{brandName}</span>
+                <div className='sidebar-brand-copy min-w-0'>
+                  <p className='truncate text-base font-bold text-violet-800'>{brandName || 'TRYVVO'}</p>
+                  <p className='truncate text-[11px] font-medium text-slate-500'>Super Admin</p>
+                </div>
               )}{' '}
             </div>
             <button onClick={toggleSidebar} className='p-1.5 rounded-lg hover:bg-gray-50 transition-colors' aria-label='Collapse sidebar'>
@@ -635,9 +638,9 @@ export function Sidebar() {
         )}
       </div>
 
-      {isOpen && <div className='px-4 py-2 text-xs font-bold text-gray-600 uppercase tracking-wider'>MENU</div>}
+      {isOpen && <div className='sidebar-section-label px-5 pb-1 pt-5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400'>Workspace</div>}
 
-      <nav className='flex-1 px-3 py-2 space-y-1 overflow-y-auto'>
+      <nav className='scrollbar-thin flex-1 space-y-1 overflow-y-auto px-3 py-2'>
         {filteredMenuItems.map(item => {
           const isActive = item.href === '/admin' ? pathname === '/admin' : pathname === item.href || pathname.startsWith(item.href + '/');
           const IconComponent = item.icon;
@@ -1034,10 +1037,10 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className='p-3 border-t border-gray-200'>
+      <div className='border-t border-violet-100 p-3'>
         <div
           className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all
-    ${isOpen ? 'bg-gray-50 hover:bg-gray-50' : 'hover:bg-gray-50'}
+    ${isOpen ? 'bg-violet-50 hover:bg-violet-100' : 'hover:bg-violet-50'}
   `}>
           {/* Profile Avatar */}
           <div
@@ -1047,8 +1050,8 @@ export function Sidebar() {
           </div>
 
           {isOpen && (
-            <div className='flex-1 min-w-0 cursor-pointer'>
-              <p className='text-sm font-semibold text-gray-900 truncate'>{userData?.name || 'Admin'}</p>
+            <div className='sidebar-profile-copy min-w-0 flex-1 cursor-pointer'>
+              <p className='truncate text-sm font-semibold text-slate-900'>{userData?.name || 'Admin'}</p>
 
               <button
                 onClick={handleLogout}

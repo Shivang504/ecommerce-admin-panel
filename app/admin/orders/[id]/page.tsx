@@ -789,8 +789,8 @@ export default function OrderDetailPage() {
   if (loading) {
     return (
       <AdminLayout>
-        <div className='flex items-center justify-center min-h-screen'>
-          <Loader2 className='w-8 h-8 animate-spin' />
+        <div className='flex min-h-[60vh] items-center justify-center'>
+          <Loader2 className='h-8 w-8 animate-spin text-violet-700' />
         </div>
       </AdminLayout>
     );
@@ -799,8 +799,10 @@ export default function OrderDetailPage() {
   if (!order) {
     return (
       <AdminLayout>
-        <div className='flex items-center justify-center min-h-screen'>
-          <p>Order not found</p>
+        <div className='empty-state min-h-[60vh]'>
+          <Package className='h-10 w-10 text-violet-300' />
+          <p className='font-semibold text-slate-900'>Order not found</p>
+          <Button variant='outline' onClick={() => router.push('/admin/orders')}>Back to orders</Button>
         </div>
       </AdminLayout>
     );
@@ -823,19 +825,19 @@ export default function OrderDetailPage() {
 
   return (
     <AdminLayout>
-      <div className='space-y-6 p-6'>
+      <div className='space-y-6'>
         {/* Header */}
-        <div className='flex items-center justify-between'>
-          <div className='flex items-center gap-4'>
+        <div className='flex flex-col justify-between gap-4 xl:flex-row xl:items-center'>
+          <div className='flex min-w-0 items-center gap-3 sm:gap-4'>
             <Button variant='outline' size='icon' onClick={() => router.push('/admin/orders')}>
               <ArrowLeft className='h-4 w-4' />
             </Button>
             <div>
-              <h1 className='text-3xl font-bold'>Order Details</h1>
-              <p className='text-gray-500'>Order #{order.orderNumber}</p>
+              <h1 className='page-heading'>Order Details</h1>
+              <p className='page-subheading truncate'>Order #{order.orderNumber}</p>
             </div>
           </div>
-          <div className='flex gap-2 flex-wrap'>
+          <div className='flex flex-wrap gap-2 xl:justify-end'>
             {/* Cancellations are now direct - no approval needed */}
             {order.orderStatus === 'return_requested' && (
               <>
@@ -1084,9 +1086,9 @@ export default function OrderDetailPage() {
           />
         )}
 
-        <div className='grid grid-cols-1 lg:grid-cols-3 gap-6'>
+        <div className='grid grid-cols-1 gap-6 lg:grid-cols-3'>
           {/* Main Content */}
-          <div className='lg:col-span-2 space-y-6'>
+          <div className='space-y-6 lg:col-span-2'>
             {/* Order Items */}
             <Card className='p-6'>
               <h2 className='text-xl font-bold mb-4'>Order Items</h2>
@@ -1098,14 +1100,14 @@ export default function OrderDetailPage() {
                   const hasReturnRequest = itemStatus === 'return_requested';
                   
                   return (
-                    <div key={idx} className='border-b pb-4 last:border-b-0'>
-                      <div className='flex gap-4'>
+                    <div key={idx} className='border-b border-violet-100 pb-4 last:border-b-0'>
+                      <div className='flex flex-col gap-4 sm:flex-row'>
                         {(() => {
                           const src =
                             (item.productImage && String(item.productImage).trim()) ||
                             (item.productId ? `/api/products/${item.productId}/image` : '');
                           return src ? (
-                            <img src={src} alt={item.productName} className='w-20 h-20 object-cover rounded' />
+                            <img src={src} alt={item.productName} className='h-20 w-20 rounded-lg border border-violet-100 object-cover' />
                           ) : null;
                         })()}
                         <div className='flex-1'>
@@ -1232,42 +1234,6 @@ export default function OrderDetailPage() {
               </Card>
             )}
 
-            {/* Addresses */}
-            <div className='hidden'>
-              <Card className='p-6'>
-                <h2 className='text-xl font-bold mb-4 flex items-center gap-2'>
-                  <MapPin className='h-5 w-5' />
-                  Shipping Address
-                </h2>
-                <div className='text-sm space-y-1'>
-                  <p className='font-semibold'>{order.shippingAddress.name}</p>
-                  <p>{order.shippingAddress.street}</p>
-                  <p>
-                    {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode}
-                  </p>
-                  <p>{order.shippingAddress.country}</p>
-                  <p>Phone: {order.shippingAddress.phone}</p>
-                  <p>Email: {order.shippingAddress.email}</p>
-                </div>
-              </Card>
-
-              <Card className='p-6'>
-                <h2 className='text-xl font-bold mb-4 flex items-center gap-2'>
-                  <MapPin className='h-5 w-5' />
-                  Billing Address
-                </h2>
-                <div className='text-sm space-y-1'>
-                  <p className='font-semibold'>{order.billingAddress.name}</p>
-                  <p>{order.billingAddress.street}</p>
-                  <p>
-                    {order.billingAddress.city}, {order.billingAddress.state} {order.billingAddress.postalCode}
-                  </p>
-                  <p>{order.billingAddress.country}</p>
-                  <p>Phone: {order.billingAddress.phone}</p>
-                  <p>Email: {order.billingAddress.email}</p>
-                </div>
-              </Card>
-            </div>
           </div>
 
           {/* Sidebar */}
@@ -1424,32 +1390,6 @@ export default function OrderDetailPage() {
                 </div>
               </Card>
             )}
-
-            {/* Customer Information */}
-            <Card className='hidden'>
-              <h2 className='text-xl font-bold mb-4 flex items-center gap-2'>
-                <User className='h-5 w-5' />
-                Customer
-              </h2>
-              <div className='space-y-2 text-sm'>
-                <p className='font-semibold'>{order.customerName}</p>
-                <p>{order.customerEmail}</p>
-                <p>{order.customerPhone}</p>
-                {order.referral?.influencerName && (
-                  <div className='mt-3 rounded-md border border-purple-200 bg-purple-50 p-3'>
-                    <p className='font-semibold text-purple-900'>Influencer referral</p>
-                    <p className='text-purple-800'>{order.referral.influencerName}</p>
-                    {order.referral.code && <p className='text-xs text-purple-700'>Code: {order.referral.code}</p>}
-                    {order.referral.commissionStatus && (
-                      <p className='text-xs text-purple-700'>
-                        Commission: {order.referral.commissionStatus}
-                        {order.referral.commissionAmount ? ` · ₹${order.referral.commissionAmount}` : ''}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            </Card>
 
             {/* Pickup Schedule - Show when status is Ready for Pickup */}
             {order.orderStatus === 'ready_for_pickup' && (order.pickupScheduledDate || order.pickupScheduledTime) && (

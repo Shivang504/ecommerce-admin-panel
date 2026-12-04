@@ -203,18 +203,18 @@ export function UserList() {
 
   return (
     <div className='space-y-6'>
-      <div className='flex items-center justify-between'>
+      <div className='flex flex-col justify-between gap-4 sm:flex-row sm:items-center'>
         <div>
-          <h1 className='text-3xl font-bold'>Admin Users</h1>
+          <h1 className='page-heading'>Admin Users</h1>
           <p className='text-sm text-slate-500 mt-1'>Manage Super Admin and Admin accounts with module permissions.</p>
         </div>
-        <div className='flex flex-row gap-2'>
+        <div className='flex flex-wrap gap-2'>
           <Button variant='outline' onClick={handleExport} className='gap-2'>
             <Download className='h-4 w-4' />
             Export
           </Button>
           <PermissionGuard permission='users.create'>
-            <Button onClick={() => router.push('/admin/users/add')} className='gap-2 bg-[#22c55e]'>
+            <Button onClick={() => router.push('/admin/users/add')} className='gap-2'>
               <Plus className='h-5 w-5' />
               Add User
             </Button>
@@ -222,7 +222,7 @@ export function UserList() {
         </div>
       </div>
 
-      <Card className='p-6 shadow-md'>
+      <Card className='p-4 sm:p-6'>
         <div className='space-y-4'>
           <div className='flex flex-row flex-wrap gap-3'>
             <div className='flex relative'>
@@ -286,7 +286,7 @@ export function UserList() {
               </TableHeader>
               <DataTableBody loading={loading} data={admins} columns={7} loadingText='Loading users...' emptyText='No users found'>
                 {admins.map(admin => (
-                  <TableRow key={admin._id} className='border-b border-gray-200 hover:bg-green-50 transition-colors duration-150'>
+                  <TableRow key={admin._id} className='border-b border-violet-100 transition-colors duration-150 hover:bg-violet-50/50'>
                     <TableCell className='font-semibold text-gray-900 py-4'>{admin.name}</TableCell>
                     <TableCell className='text-gray-600 py-4'>{admin.email}</TableCell>
                     <TableCell className='text-gray-600 py-4'>{admin.phone || '-'}</TableCell>

@@ -33,8 +33,8 @@ import { useToast } from '@/hooks/use-toast';
 import { exportDashboardToPdf, type DashboardPdfData } from '@/lib/dashboard-pdf-export';
 
 /** Matches storefront `--web` (see globals.css) */
-const BRAND_WEB = '#401d5d';
-const BRAND_MUTED = '#6b4d7a';
+const BRAND_WEB = '#6d28d9';
+const BRAND_MUTED = '#7c3aed';
 
 interface DashboardData {
   stats: {
@@ -206,15 +206,15 @@ export function DashboardClient() {
   };
 
   return (
-    <div className='min-h-full space-y-6 bg-gradient-to-b from-slate-50/80 to-white pb-10'>
-      <div className='border-b border-slate-200/80 bg-white/90 px-4 py-5 shadow-sm sm:px-6 lg:px-8'>
+    <div className='min-h-full space-y-6 pb-10'>
+      <div className='rounded-2xl border border-violet-100 bg-white/95 px-4 py-5 shadow-sm sm:px-6 lg:px-8'>
         <div className='mx-auto flex max-w-[1600px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
           <div>
             <p className='text-xs font-semibold uppercase tracking-wider' style={{ color: BRAND_MUTED }}>
               Overview
             </p>
-            <h1 className='text-2xl font-bold tracking-tight text-slate-900'>{dashboardTitle}</h1>
-            <p className='mt-1 text-sm text-slate-500'>Orders, revenue, and catalog — aligned with your storefront.</p>
+            <h1 className='text-2xl font-bold tracking-tight text-slate-900'>{dashboardTitle} 👋</h1>
+            <p className='mt-1 text-sm text-slate-500'>Here&apos;s what&apos;s happening across Tryvvo today.</p>
           </div>
           <div className='flex flex-wrap items-center gap-2'>
             <div className='flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-1'>
@@ -281,17 +281,22 @@ export function DashboardClient() {
         </div>
       </div>
 
-      <div className='mx-auto max-w-[1600px] space-y-6 px-4 sm:px-6 lg:px-8'>
+      <div className='mx-auto max-w-[1600px] space-y-6'>
         {/* KPI */}
         <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4'>
           {kpiItems.map((item, index) => (
             <Card
               key={index}
-              className='border border-slate-100 bg-white p-5 shadow-sm transition hover:shadow-md'
-              style={{ borderTopWidth: 3, borderTopColor: BRAND_WEB }}>
+              className={`border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+                index % 2 === 0
+                  ? 'border-violet-100 bg-violet-50/70'
+                  : 'border-emerald-100 bg-emerald-50/70'
+              }`}>
               <div className='mb-3 flex items-start justify-between'>
                 <p className='text-sm font-medium text-slate-600'>{item.label}</p>
-                <item.icon className='h-4 w-4' style={{ color: BRAND_MUTED }} />
+                <span className='flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm'>
+                  <item.icon className={`h-4 w-4 ${index % 2 === 0 ? 'text-violet-700' : 'text-emerald-600'}`} />
+                </span>
               </div>
               <p className='mb-2 text-3xl font-bold tabular-nums text-slate-900'>{item.stat.value}</p>
               <div className='flex items-center gap-1'>
@@ -313,7 +318,7 @@ export function DashboardClient() {
 
         <div className='grid grid-cols-1 gap-6 lg:grid-cols-2'>
           {/* Revenue */}
-          <Card className='border border-slate-100 bg-white shadow-sm'>
+          <Card className='border border-violet-100 bg-white shadow-sm'>
             <div className='p-6'>
               <div className='mb-4 flex items-center justify-between'>
                 <div>
@@ -324,7 +329,7 @@ export function DashboardClient() {
               <div className='mb-4 flex flex-wrap items-center justify-between gap-4'>
                 <div className='flex gap-6'>
                   <div className='flex items-center gap-2'>
-                    <div className='h-3 w-3 rounded-full bg-emerald-500' />
+                    <div className='h-3 w-3 rounded-full bg-violet-600' />
                     <span className='text-xs font-medium text-slate-600'>Order value</span>
                   </div>
                   <div className='flex items-center gap-2'>
@@ -340,8 +345,8 @@ export function DashboardClient() {
                 <AreaChart data={data.revenueData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id='colorIncome' x1='0' y1='0' x2='0' y2='1'>
-                      <stop offset='5%' stopColor='#10b981' stopOpacity={0.45} />
-                      <stop offset='95%' stopColor='#10b981' stopOpacity={0.05} />
+                      <stop offset='5%' stopColor='#7c3aed' stopOpacity={0.42} />
+                      <stop offset='95%' stopColor='#7c3aed' stopOpacity={0.04} />
                     </linearGradient>
                     <linearGradient id='colorExpense' x1='0' y1='0' x2='0' y2='1'>
                       <stop offset='5%' stopColor='#f59e0b' stopOpacity={0.4} />
@@ -355,7 +360,7 @@ export function DashboardClient() {
                   <Area
                     type='monotone'
                     dataKey='income'
-                    stroke='#10b981'
+                    stroke='#7c3aed'
                     fillOpacity={1}
                     fill='url(#colorIncome)'
                     strokeWidth={2}
@@ -376,7 +381,7 @@ export function DashboardClient() {
           </Card>
 
           {/* Category mix */}
-          <Card className='border border-slate-100 bg-white shadow-sm'>
+          <Card className='border border-violet-100 bg-white shadow-sm'>
             <div className='p-6'>
               <div className='mb-4 flex items-center justify-between'>
                 <h3 className='text-lg font-bold text-slate-900'>Catalog by category</h3>

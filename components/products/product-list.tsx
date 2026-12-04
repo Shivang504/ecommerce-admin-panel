@@ -534,14 +534,14 @@ export function ProductList() {
   return (
     <>
       <div className='space-y-6'>
-        <div className='flex items-center justify-between'>
+        <div className='flex flex-col justify-between gap-4 sm:flex-row sm:items-center'>
           <div>
-            <h1 className='text-3xl font-bold text-slate-900 dark:text-white'>Products</h1>
+            <h1 className='page-heading'>Products</h1>
             <p className='text-slate-600 dark:text-slate-400 mt-1'>
               Showing {filteredProducts.length} of {total} products
             </p>
           </div>
-          <div className='flex gap-3'>
+          <div className='flex flex-wrap gap-2 sm:gap-3'>
             <Button
               variant='outline'
               className='gap-2 border-slate-300 dark:border-slate-600'
@@ -557,14 +557,14 @@ export function ProductList() {
               <Download className='w-4 h-4' />
               Export CSV
             </Button>
-            <Button className='gap-2 bg-[#22c55e] text-white' onClick={handleAddProduct}>
+            <Button className='gap-2' onClick={handleAddProduct}>
               <Plus className='h-4 w-4' />
               Add Product
             </Button>
           </div>
         </div>
 
-        <Card className='p-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'>
+        <Card className='p-4 sm:p-6'>
           <div className='space-y-4'>
             <div className='flex items-center justify-between'>
               <h3 className='text-lg font-semibold text-slate-900 dark:text-white flex items-center gap-2'>
@@ -669,9 +669,9 @@ export function ProductList() {
 
           <div>
             {loading ? (
-              <div className='text-center py-8 text-slate-600 dark:text-slate-400'>Loading products...</div>
+              <div className='empty-state'>Loading products…</div>
             ) : filteredProducts.length === 0 ? (
-              <div className='text-center py-8 text-slate-600 dark:text-slate-400'>No products found matching your filters</div>
+              <div className='empty-state'>No products found matching your filters</div>
             ) : (
               <div className='overflow-x-auto'>
                 <Table>
@@ -691,7 +691,7 @@ export function ProductList() {
                     {filteredProducts.map(product => (
                       <TableRow
                         key={product._id || product.id}
-                        className='border-b border-slate-100 dark:border-slate-700 hover:bg-green-50 dark:hover:bg-slate-700/50 transition-colors duration-150'>
+                        className='border-b border-violet-100 transition-colors duration-150 hover:bg-violet-50/50 dark:border-slate-700 dark:hover:bg-slate-700/50'>
                         <TableCell className='py-4 px-4'>
                           <div className='flex items-start gap-3'>
                             {product.image && (

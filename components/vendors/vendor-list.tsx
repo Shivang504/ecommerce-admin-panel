@@ -317,21 +317,21 @@ export function VendorList({ initialStatus }: VendorListProps) {
 
   return (
     <div className='space-y-6'>
-      <div className='flex items-center justify-between'>
-        <h1 className='text-3xl font-bold'>Vendors</h1>
-        <div className='flex flex-row gap-2'>
+      <div className='flex flex-col justify-between gap-4 sm:flex-row sm:items-center'>
+        <h1 className='page-heading'>Vendors</h1>
+        <div className='flex flex-wrap gap-2'>
           <Button variant='outline' onClick={handleExport} className='gap-2'>
             <Download className='h-4 w-4' />
             Export
           </Button>
-          <Button onClick={() => router.push('/admin/vendors/add')} className='gap-2 bg-[#22c55e]'>
+          <Button onClick={() => router.push('/admin/vendors/add')} className='gap-2'>
             <Plus className='h-5 w-5' />
             Add Vendor
           </Button>
         </div>
       </div>
 
-      <Card className='p-6 bg-white border border-gray-200 shadow-md'>
+      <Card className='p-4 sm:p-6'>
         <div className='space-y-4'>
           <div className='flex flex-row flex-wrap gap-2'>
             <div className='flex relative'>
@@ -382,7 +382,7 @@ export function VendorList({ initialStatus }: VendorListProps) {
                 </TableHeader>
                 <TableBody>
                   {vendors.map(vendor => (
-                    <TableRow key={vendor._id} className='border-b border-gray-200 hover:bg-green-50 transition-colors duration-150'>
+                    <TableRow key={vendor._id} className='border-b border-violet-100 transition-colors duration-150 hover:bg-violet-50/50'>
                       <TableCell className='font-semibold text-gray-900 py-4'>{vendor.storeName}</TableCell>
                       <TableCell className='text-gray-600 py-4'>{vendor.email}</TableCell>
                       <TableCell className='text-gray-600 py-4'>{vendor.phone}</TableCell>
