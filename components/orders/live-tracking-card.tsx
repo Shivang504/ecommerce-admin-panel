@@ -18,6 +18,7 @@ type TrackingData = {
   trackingUrl?: string;
   currentStatus?: string;
   currentLocation?: string;
+  destination?: string;
   estimatedDelivery?: string;
   events?: Event[];
   refreshedAt?: string;
@@ -84,6 +85,10 @@ export function LiveTrackingCard({
 
   const activeStage = stageIndex(data.currentStatus);
   const events = data.events || [];
+  const mapLocation = data.currentLocation || data.destination;
+  const mapUrl = mapLocation
+    ? `https://maps.google.com/maps?q=${encodeURIComponent(mapLocation)}&z=11&output=embed`
+    : '';
 
   return (
     <Card className='overflow-hidden border-slate-200'>
@@ -126,6 +131,33 @@ export function LiveTrackingCard({
             {error}
           </div>
         ) : (
+          <>
+            <section className='mt-8 overflow-hidden rounded-lg border border-slate-200 bg-slate-50'>
+              <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3'>
+                <div>
+                  <h3 className='font-semibold text-slate-950'>Latest courier location</h3>
+                  <p className='text-sm text-slate-500'>
+                    {mapLocation || 'Waiting for the courier location'}
+                  </p>
+                </div>
+                <span className='text-xs text-slate-500'>Based on latest Shiprocket scan</span>
+              </div>
+              {mapUrl ? (
+                <iframe
+                  key={mapUrl}
+                  title={`Latest courier location: ${mapLocation}`}
+                  src={mapUrl}
+                  className='h-80 w-full border-0'
+                  loading='lazy'
+                  referrerPolicy='no-referrer-when-downgrade'
+                />
+              ) : (
+                <div className='flex h-80 items-center justify-center px-6 text-center text-sm text-slate-500'>
+                  Map will appear after Shiprocket publishes the first location scan.
+                </div>
+              )}
+            </section>
+
           <div className='mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]'>
             <section>
               <h3 className='font-semibold text-slate-950'>Tracking updates</h3>
@@ -161,6 +193,7 @@ export function LiveTrackingCard({
               {data.refreshedAt && <p className='mt-5 text-xs text-slate-400'>Updated {formatDate(data.refreshedAt)}</p>}
             </aside>
           </div>
+          </>
         )}
       </div>
     </Card>

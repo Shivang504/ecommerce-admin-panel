@@ -59,6 +59,12 @@ export async function GET(
           : ''),
       currentStatus: result.currentStatus || result.status || '',
       currentLocation: result.trackingData?.currentLocation || '',
+      destination: [
+        order.shippingAddress?.city,
+        order.shippingAddress?.state,
+        order.shippingAddress?.postalCode,
+        order.shippingAddress?.country,
+      ].filter(Boolean).join(', '),
       estimatedDelivery:
         result.trackingData?.estimatedDelivery || order.tracking?.estimatedDelivery || null,
       events: result.trackingData?.events || [],
