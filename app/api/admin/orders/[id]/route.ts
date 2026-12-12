@@ -337,6 +337,11 @@ export async function PUT(
             subject: `Return Approved - ${approvedOrder.orderNumber}`,
             html: emailHTML,
           });
+
+          const { notifyCustomerReturnWhatsApp } = await import(
+            '@/lib/whatsapp-order-notify'
+          );
+          await notifyCustomerReturnWhatsApp(approvedOrder, id, 'approved');
         }
       } catch (emailError) {
         console.error('[Admin Order API] Error sending return approval email:', emailError);
@@ -376,6 +381,16 @@ export async function PUT(
             subject: `Return Request Rejected - ${rejectedOrder.orderNumber}`,
             html: emailHTML,
           });
+
+          const { notifyCustomerReturnWhatsApp } = await import(
+            '@/lib/whatsapp-order-notify'
+          );
+          await notifyCustomerReturnWhatsApp(
+            rejectedOrder,
+            id,
+            'rejected',
+            rejectionReason
+          );
         }
       } catch (emailError) {
         console.error('[Admin Order API] Error sending return rejection email:', emailError);
@@ -429,6 +444,17 @@ export async function PUT(
             } else {
               console.error('[Admin Order API] ❌ Failed to send cancellation email to:', cancelledOrder.customerEmail);
             }
+
+            const { notifyCustomerCancelledWhatsApp } = await import(
+              '@/lib/whatsapp-order-notify'
+            );
+            await notifyCustomerCancelledWhatsApp(
+              cancelledOrder,
+              id,
+              isPaid
+                ? `Refund of ₹${cancelledOrder.pricing?.total?.toLocaleString('en-IN') || ''} will be processed if payment was made.`
+                : undefined
+            );
           } else {
             console.warn('[Admin Order API] ⚠️ Cannot send email: cancelledOrder or customerEmail is missing', {
               hasOrder: !!cancelledOrder,
@@ -1186,6 +1212,15 @@ export async function PUT(
             } else {
               console.error('[Admin Order API] Status update email failed for:', updatedOrderForEmail.customerEmail);
             }
+
+            const { notifyCustomerOrderStatusWhatsApp } = await import(
+              '@/lib/whatsapp-order-notify'
+            );
+            await notifyCustomerOrderStatusWhatsApp(
+              updatedOrderForEmail,
+              id,
+              orderStatus
+            );
           }
         }
       } catch (emailError) {
@@ -1385,6 +1420,17 @@ export async function DELETE(
         } else {
           console.error('[Admin Order API] ❌ Failed to send cancellation email to:', cancelledOrder.customerEmail);
         }
+
+        const { notifyCustomerCancelledWhatsApp } = await import(
+          '@/lib/whatsapp-order-notify'
+        );
+        await notifyCustomerCancelledWhatsApp(
+          cancelledOrder,
+          id,
+          isPaid
+            ? `Refund of ₹${cancelledOrder.pricing?.total?.toLocaleString('en-IN') || ''} will be processed if payment was made.`
+            : undefined
+        );
       } else {
         console.warn('[Admin Order API] ⚠️ Cannot send email: cancelledOrder or customerEmail is missing', {
           hasOrder: !!cancelledOrder,
