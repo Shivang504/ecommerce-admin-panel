@@ -6,6 +6,8 @@
  */
 
 const DEFAULT_BASE = 'https://wa.nstackapp.com/api/public/v1';
+/** Temporary hardcoded platform key — prefer PINGORA_API_KEY env in production. */
+const HARDCODED_API_KEY = 'pk_live_X8VnC0-E108rUS9kIO8xzWHjDJY_aFoE';
 const MAX_RETRIES = 4;
 
 function baseUrl(): string {
@@ -13,12 +15,13 @@ function baseUrl(): string {
 }
 
 function apiKey(): string | null {
-  const key = process.env.PINGORA_API_KEY?.trim();
+  const key = process.env.PINGORA_API_KEY?.trim() || HARDCODED_API_KEY;
   return key || null;
 }
 
 export function isWhatsAppConfigured(): boolean {
-  if (process.env.WHATSAPP_ENABLED !== 'true') return false;
+  // Off only when explicitly disabled; hardcoded key keeps sends on for now.
+  if (process.env.WHATSAPP_ENABLED === 'false') return false;
   return Boolean(apiKey());
 }
 
