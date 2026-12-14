@@ -46,6 +46,7 @@ function retryAfterMs(res: Response, attempt: number): number {
     const sec = Number(header);
     if (Number.isFinite(sec) && sec >= 0) return Math.min(sec * 1000, 60_000);
   }
+  // 1s, 2s, 4s, 8s (+ small jitter)
   return Math.min(1000 * 2 ** attempt + Math.floor(Math.random() * 250), 30_000);
 }
 
@@ -96,6 +97,7 @@ async function pingoraFetch(
   return { ok: false, status: 429, data: { error: 'rate_limited' } };
 }
 
+/** Workspace + channel status for this API key (no message sent). */
 export async function getPingoraAccount(): Promise<{
   ok: boolean;
   connected?: boolean;
@@ -160,6 +162,65 @@ export async function sendWhatsAppText(options: {
     return true;
   } catch (error) {
     console.error('[WhatsApp] Send error:', error);
+    return false;
+  }
+}
+
+/** Preferred path for cold numbers — Pingora /messages/template. */
+export async function sendWhatsAppTemplate(options: {
+  to: string;
+  templateName: string;
+  language?: string;
+  params: string[];
+  localMessageId?: string;
+  recipientName?: string;
+  broadcastName?: string;
+}): Promise<boolean> {
+  if (!isWhatsAppConfigured()) return false;
+
+  const phone = normalizePhone(options.to);
+  if (!phone || !options.templateName?.trim()) {
+    console.warn('[WhatsApp] Skip template: missing phone or template name');
+    return false;
+  }
+
+  try {
+    const recipient: Record<string, unknown> = {
+      phone,
+      params: options.params.map((p) => String(p ?? '')),
+    };
+    if (options.recipientName) recipient.name = options.recipientName;
+    if (options.localMessageId) recipient.local_message_id = options.localMessageId;
+
+    const body: Record<string, unknown> = {
+      template_name: options.templateName.trim(),
+      language: options.language || 'en',
+      recipients: [recipient],
+    };
+    if (options.broadcastName) body.broadcast_name = options.broadcastName;
+
+    const { ok, data, status } = await pingoraFetch('/messages/template', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+    const result = data?.data?.results?.[0];
+    if (!ok || result?.ok === false) {
+      const msg =
+        result?.error?.message ||
+        result?.error ||
+        data?.error?.message ||
+        data?.error ||
+        data?.message ||
+        status;
+      console.error('[WhatsApp] Template send failed:', options.templateName, msg);
+      return false;
+    }
+
+    console.log('[WhatsApp] Template', options.templateName, 'sent to', phone);
+    return true;
+  } catch (error) {
+    console.error('[WhatsApp] Template send error:', error);
     return false;
   }
 }

@@ -1,11 +1,11 @@
-import { sendWhatsAppText } from '@/lib/whatsapp';
+import { sendWhatsAppTemplate } from '@/lib/whatsapp';
 import {
-  waCustomerCancelled,
-  waCustomerOrderStatus,
-  waCustomerReturnUpdate,
-  waPaymentReceipt,
-  waVendorOrderCancelled,
-  waVendorReturnApproved,
+  waCustomerCancelledParams,
+  waCustomerOrderStatusParams,
+  waCustomerReturnParams,
+  waPaymentReceiptParams,
+  waVendorOrderCancelledParams,
+  waVendorReturnApprovedParams,
 } from '@/lib/whatsapp-templates';
 
 type OrderLike = {
@@ -29,15 +29,20 @@ export async function notifyCustomerOrderStatusWhatsApp(
 ) {
   const phone = customerPhoneOf(order);
   if (!phone) return false;
-  return sendWhatsAppText({
+  const { template, params } = waCustomerOrderStatusParams({
+    customerName: order.customerName || 'there',
+    orderNumber: order.orderNumber,
+    orderStatus,
+    trackingNumber: order.tracking?.trackingNumber,
+  });
+  return sendWhatsAppTemplate({
     to: phone,
-    text: waCustomerOrderStatus({
-      customerName: order.customerName || 'there',
-      orderNumber: order.orderNumber,
-      orderId,
-      orderStatus,
-      trackingNumber: order.tracking?.trackingNumber,
-    }),
+    templateName: template.name,
+    language: template.language,
+    params,
+    recipientName: order.customerName,
+    localMessageId: `${orderId}-${orderStatus}`,
+    broadcastName: `Order ${orderStatus}`,
   });
 }
 
@@ -50,15 +55,19 @@ export async function notifyCustomerPaymentReceiptWhatsApp(params: {
   paymentId?: string;
 }) {
   if (!params.customerPhone) return false;
-  return sendWhatsAppText({
+  const { template, params: tplParams } = waPaymentReceiptParams({
+    customerName: params.customerName,
+    orderNumber: params.orderNumber,
+    amount: params.amount,
+  });
+  return sendWhatsAppTemplate({
     to: params.customerPhone,
-    text: waPaymentReceipt({
-      customerName: params.customerName,
-      orderNumber: params.orderNumber,
-      orderId: params.orderId,
-      amount: params.amount,
-      paymentId: params.paymentId,
-    }),
+    templateName: template.name,
+    language: template.language,
+    params: tplParams,
+    recipientName: params.customerName,
+    localMessageId: `${params.orderId}-payment`,
+    broadcastName: 'Payment received',
   });
 }
 
@@ -69,14 +78,19 @@ export async function notifyCustomerCancelledWhatsApp(
 ) {
   const phone = customerPhoneOf(order);
   if (!phone) return false;
-  return sendWhatsAppText({
+  const { template, params } = waCustomerCancelledParams({
+    customerName: order.customerName || 'there',
+    orderNumber: order.orderNumber,
+    refundNote,
+  });
+  return sendWhatsAppTemplate({
     to: phone,
-    text: waCustomerCancelled({
-      customerName: order.customerName || 'there',
-      orderNumber: order.orderNumber,
-      orderId,
-      refundNote,
-    }),
+    templateName: template.name,
+    language: template.language,
+    params,
+    recipientName: order.customerName,
+    localMessageId: `${orderId}-cancelled`,
+    broadcastName: 'Order cancelled',
   });
 }
 
@@ -88,14 +102,19 @@ export async function notifyVendorCancelledWhatsApp(params: {
   reason?: string;
 }) {
   if (!params.vendorPhone) return false;
-  return sendWhatsAppText({
+  const { template, params: tplParams } = waVendorOrderCancelledParams({
+    vendorName: params.vendorName || 'Vendor',
+    orderNumber: params.orderNumber,
+    reason: params.reason,
+  });
+  return sendWhatsAppTemplate({
     to: params.vendorPhone,
-    text: waVendorOrderCancelled({
-      vendorName: params.vendorName || 'Vendor',
-      orderNumber: params.orderNumber,
-      orderId: params.orderId,
-      reason: params.reason,
-    }),
+    templateName: template.name,
+    language: template.language,
+    params: tplParams,
+    recipientName: params.vendorName,
+    localMessageId: `${params.orderId}-vendor-cancelled`,
+    broadcastName: 'Vendor order cancelled',
   });
 }
 
@@ -107,15 +126,20 @@ export async function notifyCustomerReturnWhatsApp(
 ) {
   const phone = customerPhoneOf(order);
   if (!phone) return false;
-  return sendWhatsAppText({
+  const { template, params } = waCustomerReturnParams({
+    customerName: order.customerName || 'there',
+    orderNumber: order.orderNumber,
+    status,
+    rejectionReason,
+  });
+  return sendWhatsAppTemplate({
     to: phone,
-    text: waCustomerReturnUpdate({
-      customerName: order.customerName || 'there',
-      orderNumber: order.orderNumber,
-      orderId,
-      status,
-      rejectionReason,
-    }),
+    templateName: template.name,
+    language: template.language,
+    params,
+    recipientName: order.customerName,
+    localMessageId: `${orderId}-return-${status}`,
+    broadcastName: `Return ${status}`,
   });
 }
 
@@ -126,12 +150,17 @@ export async function notifyVendorReturnApprovedWhatsApp(params: {
   orderId: string;
 }) {
   if (!params.vendorPhone) return false;
-  return sendWhatsAppText({
+  const { template, params: tplParams } = waVendorReturnApprovedParams({
+    vendorName: params.vendorName || 'Vendor',
+    orderNumber: params.orderNumber,
+  });
+  return sendWhatsAppTemplate({
     to: params.vendorPhone,
-    text: waVendorReturnApproved({
-      vendorName: params.vendorName || 'Vendor',
-      orderNumber: params.orderNumber,
-      orderId: params.orderId,
-    }),
+    templateName: template.name,
+    language: template.language,
+    params: tplParams,
+    recipientName: params.vendorName,
+    localMessageId: `${params.orderId}-vendor-return`,
+    broadcastName: 'Vendor return approved',
   });
 }
