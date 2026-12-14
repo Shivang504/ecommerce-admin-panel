@@ -1,16 +1,25 @@
 /**
- * Platform WhatsApp QR API client.
- * All outbound messages use the single admin/platform token + from number.
- * Env: WHATSAPP_ENABLED, WHATSAPP_API_URL, WHATSAPP_API_TOKEN, WHATSAPP_FROM
+ * Pingora WhatsApp public API client (platform / admin key).
+ * Env: WHATSAPP_ENABLED, PINGORA_BASE_URL, PINGORA_API_KEY
+ * Auth: Authorization: Bearer <PINGORA_API_KEY>
+ * Spec: {PINGORA_BASE_URL}/openapi.json
  */
+
+const DEFAULT_BASE = 'https://wa.nstackapp.com/api/public/v1';
+const MAX_RETRIES = 4;
+
+function baseUrl(): string {
+  return (process.env.PINGORA_BASE_URL || DEFAULT_BASE).trim().replace(/\/$/, '');
+}
+
+function apiKey(): string | null {
+  const key = process.env.PINGORA_API_KEY?.trim();
+  return key || null;
+}
 
 export function isWhatsAppConfigured(): boolean {
   if (process.env.WHATSAPP_ENABLED !== 'true') return false;
-  return Boolean(
-    process.env.WHATSAPP_API_URL?.trim() &&
-      process.env.WHATSAPP_API_TOKEN?.trim() &&
-      process.env.WHATSAPP_FROM?.trim()
-  );
+  return Boolean(apiKey());
 }
 
 /** Digits only; Indian 10-digit numbers get 91 prefix. */
@@ -24,45 +33,127 @@ export function normalizePhone(raw?: string | null): string | null {
   return digits;
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function retryAfterMs(res: Response, attempt: number): number {
+  const header = res.headers.get('retry-after');
+  if (header) {
+    const sec = Number(header);
+    if (Number.isFinite(sec) && sec >= 0) return Math.min(sec * 1000, 60_000);
+  }
+  return Math.min(1000 * 2 ** attempt + Math.floor(Math.random() * 250), 30_000);
+}
+
+async function pingoraFetch(
+  path: string,
+  init: RequestInit & { retryOn429?: boolean } = {}
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const key = apiKey();
+  if (!key) return { ok: false, status: 0, data: { error: 'missing_api_key' } };
+
+  const { retryOn429 = true, ...rest } = init;
+  const url = `${baseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const res = await fetch(url, {
+        ...rest,
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`,
+          ...(rest.headers || {}),
+        },
+        signal: rest.signal ?? AbortSignal.timeout(20_000),
+      });
+
+      if (res.status === 429 && retryOn429 && attempt < MAX_RETRIES) {
+        const wait = retryAfterMs(res, attempt);
+        console.warn(`[WhatsApp] 429 rate limit — retry in ${wait}ms (attempt ${attempt + 1})`);
+        await sleep(wait);
+        continue;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      const ok = res.ok && data?.ok !== false;
+      return { ok, status: res.status, data };
+    } catch (error) {
+      if (attempt < MAX_RETRIES) {
+        const wait = 1000 * 2 ** attempt;
+        console.warn(`[WhatsApp] Network error — retry in ${wait}ms`, error);
+        await sleep(wait);
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  return { ok: false, status: 429, data: { error: 'rate_limited' } };
+}
+
+export async function getPingoraAccount(): Promise<{
+  ok: boolean;
+  connected?: boolean;
+  mode?: string;
+  phone?: string | null;
+  name?: string;
+  error?: string;
+}> {
+  if (!apiKey()) return { ok: false, error: 'missing_api_key' };
+  try {
+    const { ok, data, status } = await pingoraFetch('/account', { method: 'GET' });
+    if (!ok) {
+      return {
+        ok: false,
+        error: data?.error?.message || data?.error || `HTTP ${status}`,
+      };
+    }
+    const channel = data?.data?.channel || {};
+    return {
+      ok: true,
+      connected: Boolean(channel.connected),
+      mode: channel.mode,
+      phone: channel.phone ?? null,
+      name: data?.data?.name,
+    };
+  } catch (error) {
+    console.error('[WhatsApp] Account check failed:', error);
+    return { ok: false, error: error instanceof Error ? error.message : 'account_error' };
+  }
+}
+
 export async function sendWhatsAppText(options: {
   to: string;
   text: string;
+  localMessageId?: string;
 }): Promise<boolean> {
   if (!isWhatsAppConfigured()) return false;
 
-  const to = normalizePhone(options.to);
+  const phone = normalizePhone(options.to);
   const text = options.text?.trim();
-  if (!to || !text) {
+  if (!phone || !text) {
     console.warn('[WhatsApp] Skip send: missing phone or text');
     return false;
   }
 
-  const url = process.env.WHATSAPP_API_URL!.trim();
-  const token = process.env.WHATSAPP_API_TOKEN!.trim();
-  const from =
-    normalizePhone(process.env.WHATSAPP_FROM) ||
-    process.env.WHATSAPP_FROM!.replace(/\D/g, '');
-
   try {
-    const res = await fetch(url, {
+    const body: Record<string, string> = { phone, text };
+    if (options.localMessageId) body.local_message_id = options.localMessageId;
+
+    const { ok, data, status } = await pingoraFetch('/messages/text', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        messageType: 'text',
-        requestType: 'POST',
-        token,
-        from,
-        to,
-        text,
-      }),
-      signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify(body),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.status === false || data.success === false || data.status === 'error') {
-      console.error('[WhatsApp] Send failed:', data.message || data.error || res.status);
+
+    if (!ok) {
+      const msg = data?.error?.message || data?.error || data?.message || status;
+      console.error('[WhatsApp] Send failed:', msg);
       return false;
     }
-    console.log('[WhatsApp] Sent to', to);
+
+    console.log('[WhatsApp] Sent to', phone);
     return true;
   } catch (error) {
     console.error('[WhatsApp] Send error:', error);
