@@ -32,6 +32,7 @@ export async function notifyCustomerOrderStatusWhatsApp(
   const { template, params } = waCustomerOrderStatusParams({
     customerName: order.customerName || 'there',
     orderNumber: order.orderNumber,
+    orderId,
     orderStatus,
     trackingNumber: order.tracking?.trackingNumber,
   });
@@ -58,6 +59,7 @@ export async function notifyCustomerPaymentReceiptWhatsApp(params: {
   const { template, params: tplParams } = waPaymentReceiptParams({
     customerName: params.customerName,
     orderNumber: params.orderNumber,
+    orderId: params.orderId,
     amount: params.amount,
   });
   return sendWhatsAppTemplate({
@@ -129,6 +131,7 @@ export async function notifyCustomerReturnWhatsApp(
   const { template, params } = waCustomerReturnParams({
     customerName: order.customerName || 'there',
     orderNumber: order.orderNumber,
+    orderId,
     status,
     rejectionReason,
   });
