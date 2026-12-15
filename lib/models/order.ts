@@ -874,7 +874,8 @@ export async function cancelOrder(orderId: string, reason?: string) {
       { returnDocument: 'after' }
     );
 
-    return result?.value as Order | null;
+    if (!result) throw new Error('Order cancellation was not saved.');
+    return result as unknown as Order;
   } catch (error) {
     console.error('[Order] Error cancelling order:', error);
     throw error;
