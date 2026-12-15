@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { getUserFromRequest, isVendor } from '@/lib/auth';
@@ -6,6 +6,8 @@ import { createWithdrawal, getVendorWithdrawals } from '@/lib/models/withdrawal'
 import { getVendorById } from '@/lib/models/vendor';
 import { getAllNotifications, createNotification } from '@/lib/models/notification';
 import { verifiedDestination, type VendorProfileRecord } from '@/lib/vendor-profile-review';
+import { sendEmail } from '@/lib/email';
+import { cleanEmailList, getAdminEmails } from '@/lib/email-routing';
 
 // POST - Request withdrawal
 export async function POST(request: NextRequest) {
@@ -113,6 +115,25 @@ export async function POST(request: NextRequest) {
       console.error('[Withdrawal] Error creating notification:', notifError);
       // Don't fail withdrawal request if notification fails
     }
+
+    after(async () => {
+      try {
+        const [vendorEmail] = cleanEmailList(vendor.email);
+        const adminEmails = await getAdminEmails();
+        const subject = 'Tryvvo withdrawal request received';
+        const summary = `Withdrawal request ${withdrawalId.toString()} for ₹${amount.toFixed(2)} is pending review. No payout has been made.`;
+        await sendEmail({
+          category: vendorEmail ? 'vendor_support' : 'admin_alert',
+          to: vendorEmail || adminEmails,
+          cc: vendorEmail ? adminEmails : undefined,
+          subject,
+          text: summary,
+          html: `<p>${summary}</p>`,
+        });
+      } catch (emailError) {
+        console.error('[Withdrawal] Could not send request email:', withdrawalId.toString(), emailError);
+      }
+    });
 
     return NextResponse.json({
       success: true,

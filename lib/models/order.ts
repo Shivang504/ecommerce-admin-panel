@@ -1,5 +1,6 @@
 import { connectToDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
+import { canStaffCancelOrder } from '@/lib/order-cancellation';
 import { isShiprocketEnabled } from '@/lib/shiprocket-env';
 
 export type OrderStatus = 
@@ -800,9 +801,8 @@ export async function cancelOrder(orderId: string, reason?: string) {
       throw new Error('Order not found');
     }
 
-    // Can only cancel if order is not shipped or delivered
-    if (['shipped', 'out_for_delivery', 'delivered'].includes(order.orderStatus)) {
-      throw new Error('Cannot cancel order that has been shipped');
+    if (!canStaffCancelOrder(order.orderStatus)) {
+      throw new Error('This order is no longer eligible for cancellation.');
     }
 
     // Cancel Shiprocket order if shipment exists

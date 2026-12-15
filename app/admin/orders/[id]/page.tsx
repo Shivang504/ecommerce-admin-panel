@@ -1,4 +1,5 @@
 'use client';
+import { canStaffCancelOrder } from '@/lib/order-cancellation';
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -1504,7 +1505,7 @@ export default function OrderDetailPage() {
                             </SelectItem>
                           ))}
                           {/* Add Cancel option */}
-                          {!isCancelled && !isDelivered && (
+                          {canStaffCancelOrder(order?.orderStatus) && (
                             <SelectItem key="cancelled" value="cancelled" className="text-red-600">
                               {cancelOption.label}
                             </SelectItem>
@@ -1541,6 +1542,7 @@ export default function OrderDetailPage() {
                   order?.orderStatus === 'cancelled' || 
                   ['delivered', 'completed'].includes(order?.orderStatus?.toLowerCase() || '') ||
                   !orderStatus ||
+                  (orderStatus === 'cancelled' && !canStaffCancelOrder(order?.orderStatus)) ||
                   (order && getNextAvailableStatuses(order.orderStatus).length === 0)
                 }
               >
