@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { getUserFromRequest, isAdmin } from '@/lib/auth';
-import { getWithdrawalById, updateWithdrawalStatus } from '@/lib/models/withdrawal';
-import { getVendorById } from '@/lib/models/vendor';
+import type { Withdrawal } from '@/lib/models/withdrawal';
+import { matchesPayout, type VendorProfileRecord } from '@/lib/vendor-profile-review';
 import { createNotification } from '@/lib/models/notification';
 
 // PUT - Approve or reject withdrawal
@@ -32,77 +32,57 @@ export async function PUT(
       );
     }
 
-    // Get withdrawal
-    const withdrawal = await getWithdrawalById(id);
-    if (!withdrawal) {
-      return NextResponse.json(
-        { error: 'Withdrawal not found' },
-        { status: 404 }
-      );
-    }
-
-    if (withdrawal.status !== 'pending') {
-      return NextResponse.json(
-        { error: `Withdrawal is already ${withdrawal.status}` },
-        { status: 400 }
-      );
-    }
-
-    // Update withdrawal status
-    await updateWithdrawalStatus(id, status, adminNote, currentUser.id);
-
-    // If approved, deduct from vendor wallet
-    if (status === 'approved') {
-      const { db } = await connectToDatabase();
-      const vendor = await getVendorById(withdrawal.vendorId.toString());
-      
-      if (vendor) {
-        // Deduct from wallet and add to totalWithdrawn
-        await db.collection('vendors').updateOne(
-          { _id: new ObjectId(withdrawal.vendorId.toString()) },
-          {
-            $inc: {
-              walletBalance: -withdrawal.amount,
-              totalWithdrawn: withdrawal.amount,
-            },
-            $set: {
-              updatedAt: new Date(),
-            },
+    if (!ObjectId.isValid(id)) return NextResponse.json({ error: 'Withdrawal not found' }, { status: 404 });
+    const { db, client } = await connectToDatabase();
+    const withdrawals = db.collection<Omit<Withdrawal, '_id'>>('withdrawals');
+    const vendors = db.collection<VendorProfileRecord>('vendors');
+    const wallets = db.collection<{ walletBalance?: number; totalWithdrawn?: number; updatedAt?: Date }>('vendors');
+    const _id = new ObjectId(id);
+    const session = client.startSession();
+    let result;
+    try {
+      result = await session.withTransaction(async () => {
+        const withdrawal = await withdrawals.findOne({ _id }, { session });
+        if (!withdrawal) return { error: 'Withdrawal not found.', code: 404 } as const;
+        if (withdrawal.status !== 'pending') return { error: 'Withdrawal was already processed.', code: 409 } as const;
+        const now = new Date();
+        if (status === 'approved') {
+          const vendorId = new ObjectId(withdrawal.vendorId.toString());
+          const vendor = await vendors.findOne({ _id: vendorId }, { session });
+          const method = withdrawal.paymentMethod;
+          if (!vendor || (method !== 'bank' && method !== 'upi') || !matchesPayout(vendor, method, withdrawal.accountDetails)) {
+            return { error: 'Payout destination is unverified or changed. Reject this withdrawal and ask the vendor to submit a new one.', code: 409 } as const;
           }
-        );
-
-        // Create notification for vendor
-        try {
-          await createNotification({
-            type: 'withdrawal_approved',
-            title: 'Withdrawal Approved',
-            message: `Your withdrawal request of ₹${withdrawal.amount} has been approved`,
-            metadata: {
-              withdrawalId: id,
-              amount: withdrawal.amount,
-              vendorId: withdrawal.vendorId.toString(),
-            },
-          });
-        } catch (notifError) {
-          console.error('[Withdrawal] Error creating vendor notification:', notifError);
+          if (!Number.isFinite(withdrawal.amount) || withdrawal.amount <= 0) return { error: 'Invalid withdrawal amount.', code: 409 } as const;
+          // A concurrent payout-destination approval writes this same vendor and forces a retry.
+          const debit = await wallets.updateOne({ _id: vendorId, walletBalance: { $gte: withdrawal.amount } }, {
+            $inc: { walletBalance: -withdrawal.amount, totalWithdrawn: withdrawal.amount },
+            $set: { updatedAt: now },
+          }, { session });
+          if (!debit.matchedCount) return { error: 'Vendor wallet balance is insufficient.', code: 409 } as const;
         }
-      }
-    } else {
-      // Rejected - create notification for vendor
-      try {
-        await createNotification({
-          type: 'withdrawal_rejected',
-          title: 'Withdrawal Rejected',
-          message: `Your withdrawal request of ₹${withdrawal.amount} has been rejected. ${adminNote || ''}`,
-          metadata: {
-            withdrawalId: id,
-            amount: withdrawal.amount,
-            vendorId: withdrawal.vendorId.toString(),
-          },
-        });
-      } catch (notifError) {
-        console.error('[Withdrawal] Error creating vendor notification:', notifError);
-      }
+        const decision = await withdrawals.updateOne({ _id, status: 'pending' }, { $set: {
+          status, processedAt: now, processedBy: new ObjectId(currentUser.id),
+          ...(typeof adminNote === 'string' ? { adminNote } : {}),
+        } }, { session });
+        if (!decision.matchedCount) throw new Error('Withdrawal changed during processing');
+        return { withdrawal } as const;
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (result.error) return NextResponse.json({ error: result.error }, { status: result.code });
+    const { withdrawal } = result;
+    try {
+      await createNotification({
+        isRead: false,
+        type: status === 'approved' ? 'withdrawal_approved' : 'withdrawal_rejected',
+        title: status === 'approved' ? 'Withdrawal Approved' : 'Withdrawal Rejected',
+        message: `Your withdrawal request of ₹${withdrawal.amount} has been ${status}. ${status === 'rejected' ? adminNote || '' : ''}`,
+        metadata: { withdrawalId: id, amount: withdrawal.amount, vendorId: withdrawal.vendorId.toString() },
+      });
+    } catch (notifError) {
+      console.error('[Withdrawal] Error creating vendor notification:', notifError);
     }
 
     return NextResponse.json({

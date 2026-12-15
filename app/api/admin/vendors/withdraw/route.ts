@@ -5,6 +5,7 @@ import { getUserFromRequest, isVendor } from '@/lib/auth';
 import { createWithdrawal, getVendorWithdrawals } from '@/lib/models/withdrawal';
 import { getVendorById } from '@/lib/models/vendor';
 import { getAllNotifications, createNotification } from '@/lib/models/notification';
+import { verifiedDestination, type VendorProfileRecord } from '@/lib/vendor-profile-review';
 
 // POST - Request withdrawal
 export async function POST(request: NextRequest) {
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
     const { amount, requestNote, paymentMethod } = body;
 
     // Validation
-    if (!amount || amount <= 0) {
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json(
         { error: 'Invalid withdrawal amount' },
         { status: 400 }
@@ -74,13 +75,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get account details from vendor
-    const accountDetails: any = {};
-    if (vendor.bankName) accountDetails.bankName = vendor.bankName;
-    if (vendor.accountNumber) accountDetails.accountNumber = vendor.accountNumber;
-    if (vendor.ifscCode) accountDetails.ifscCode = vendor.ifscCode;
-    if (vendor.accountHolderName) accountDetails.accountHolderName = vendor.accountHolderName;
-    if (vendor.upiId) accountDetails.upiId = vendor.upiId;
+    const profile = await db.collection<VendorProfileRecord>('vendors').findOne({ _id: new ObjectId(currentUser.id) });
+    if (!profile) return NextResponse.json({ error: 'Vendor not found' }, { status: 404 });
+    const method = paymentMethod ?? (verifiedDestination(profile, 'bank') ? 'bank' : 'upi');
+    if (method !== 'bank' && method !== 'upi') return NextResponse.json({ error: 'Invalid payout method.' }, { status: 400 });
+    const destination = verifiedDestination(profile, method);
+    if (!destination) return NextResponse.json({ error: 'Submit payout details from your profile and wait for Super Admin verification.' }, { status: 409 });
+    const { upiId, ...bank } = destination;
+    const accountDetails = method === 'upi' ? { upiId } : bank;
 
     // Create withdrawal request
     const withdrawalId = await createWithdrawal({
@@ -89,13 +91,14 @@ export async function POST(request: NextRequest) {
       amount,
       status: 'pending',
       requestNote: requestNote || '',
-      paymentMethod: paymentMethod || (accountDetails.upiId ? 'upi' : 'bank'),
+      paymentMethod: method,
       accountDetails,
     });
 
     // Create notification for admin (admin notifications don't need orderId)
     try {
       await createNotification({
+        isRead: false,
         type: 'withdrawal_request',
         title: 'New Withdrawal Request',
         message: `${vendor.storeName || vendor.ownerName} requested withdrawal of ₹${amount}`,

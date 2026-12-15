@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { getUserFromRequest, isVendor } from '@/lib/auth';
-import { getVendorById, updateVendor } from '@/lib/models/vendor';
 import { isValidIndianGstin, isValidIndianPan } from '@/lib/india-tax-ids';
+import { emailMatcher } from '@/lib/duplicate-email';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  profileSections, readProfile, payoutDestination, verifiedDestination, validDestination,
+  accountNumberPattern, ifscPattern, upiPattern,
+  type ProfileSection, type ProfileValues, type VendorProfileRecord,
+} from '@/lib/vendor-profile-review';
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phoneRegex = /^[0-9]{10}$/;
-const ifscRegex = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-const accountNumberRegex = /^[0-9]{6,18}$/;
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,39 +21,23 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const vendor = await getVendorById(currentUser.id);
+    const { db } = await connectToDatabase();
+    const vendor = await db.collection<VendorProfileRecord>('vendors').findOne({ _id: new ObjectId(currentUser.id) });
     if (!vendor) {
       return NextResponse.json({ error: 'Vendor not found' }, { status: 404 });
     }
 
     return NextResponse.json({
-      ownerName: vendor.ownerName || '',
-      email: vendor.email || '',
-      phone: vendor.phone || '',
-      panNumber: vendor.panNumber || vendor.pan || vendor.panCard || vendor.panNo || '',
-      gstNumber: vendor.gstNumber || vendor.gstinNumber || vendor.gstNo || '',
-      accountHolderName:
-        vendor.accountHolderName ||
-        vendor.bankDetails?.accountHolderName ||
-        vendor.bank?.accountHolderName ||
-        '',
-      accountNumber:
-        vendor.accountNumber ||
-        vendor.bankDetails?.accountNumber ||
-        vendor.bank?.accountNumber ||
-        '',
-      ifscCode:
-        vendor.ifscCode ||
-        vendor.bankDetails?.ifscCode ||
-        vendor.bank?.ifscCode ||
-        '',
-      pickupLocation:
-        vendor.pickupLocation ||
-        vendor.warehouseLocation ||
-        vendor.pickupAddress?.location ||
-        vendor.pickupAddress?.pickupLocation ||
-        '',
-    });
+      ...readProfile(vendor),
+      storeName: vendor.storeName,
+      merchantApproved: vendor.status === 'approved',
+      emailVerified: vendor.emailVerified === true,
+      payoutVerifiedAt: verifiedDestination(vendor, 'bank') || verifiedDestination(vendor, 'upi')
+        ? vendor.payoutVerification?.verifiedAt : null,
+      reviews: Object.fromEntries(Object.entries(vendor.profileReviews ?? {}).map(([key, review]) => [key, {
+        status: review.status, submittedAt: review.submittedAt, reviewedAt: review.reviewedAt, reason: review.reason,
+      }])),
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: any) {
     console.error('[Vendor Profile] Failed to fetch profile:', error);
     return NextResponse.json(
@@ -66,96 +54,65 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const {
-      ownerName,
-      email,
-      phone,
-      panNumber,
-      gstNumber,
-      accountHolderName,
-      accountNumber,
-      ifscCode,
-      pickupLocation,
-    } = body || {};
-
-    const errors: Record<string, string> = {};
-    const normalizedPan = typeof panNumber === 'string' ? panNumber.trim().toUpperCase() : '';
-    const normalizedGst = typeof gstNumber === 'string' ? gstNumber.trim().toUpperCase() : '';
-    const normalizedIfsc = typeof ifscCode === 'string' ? ifscCode.trim().toUpperCase() : '';
-    const normalizedAccount = typeof accountNumber === 'string' ? accountNumber.trim() : '';
-
-    if (ownerName !== undefined && (!ownerName || ownerName.trim().length < 2)) {
-      errors.ownerName = 'Full name must be at least 2 characters';
+    const body = await request.json().catch(() => null);
+    const payload = body?.changes ?? body;
+    const keys = payload && typeof payload === 'object' && !Array.isArray(payload) ? Object.keys(payload) : [];
+    const section = (Object.keys(profileSections) as ProfileSection[]).find(key =>
+      keys.length > 0 && keys.every(field => (profileSections[key] as readonly string[]).includes(field)));
+    if (!section || (body.section !== undefined && body.section !== section) ||
+      keys.some(key => typeof payload[key] !== 'string' || payload[key].length > 320)) {
+      return NextResponse.json({ error: 'Submit one profile section at a time.' }, { status: 400 });
     }
-    if (email !== undefined && (!email || !emailRegex.test(email))) {
-      errors.email = 'Enter a valid email address';
+    const { db } = await connectToDatabase();
+    const vendors = db.collection<VendorProfileRecord>('vendors');
+    const _id = new ObjectId(currentUser.id);
+    const vendor = await vendors.findOne({ _id });
+    if (!vendor) return NextResponse.json({ error: 'Vendor not found' }, { status: 404 });
+    const active = readProfile(vendor);
+    const draft: ProfileValues = {};
+    for (const field of profileSections[section]) {
+      if (!Object.hasOwn(payload, field)) continue;
+      let value = payload[field].trim() as string;
+      if (field === 'email' || field === 'upiId') value = value.toLowerCase();
+      if (field === 'panNumber' || field === 'gstNumber' || field === 'ifscCode') value = value.toUpperCase();
+      if (value !== active[field]) draft[field] = value;
     }
-    if (phone !== undefined && (!phone || !phoneRegex.test(phone))) {
-      errors.phone = 'Enter a valid 10-digit phone number';
-    }
-    if (panNumber !== undefined && (!normalizedPan || !isValidIndianPan(normalizedPan))) {
-      errors.panNumber = 'Enter a valid PAN (e.g., ABCDE1234F)';
-    }
-    if (gstNumber !== undefined && (!normalizedGst || !isValidIndianGstin(normalizedGst))) {
-      errors.gstNumber = 'Enter a valid GSTIN';
-    }
-    if (accountHolderName !== undefined && (!accountHolderName || accountHolderName.trim().length < 2)) {
-      errors.accountHolderName = 'Account holder name is required';
-    }
-    if (accountNumber !== undefined && (!normalizedAccount || !accountNumberRegex.test(normalizedAccount))) {
-      errors.accountNumber = 'Enter a valid account number';
-    }
-    if (ifscCode !== undefined && (!normalizedIfsc || !ifscRegex.test(normalizedIfsc))) {
-      errors.ifscCode = 'Enter a valid IFSC code';
-    }
-    if (pickupLocation !== undefined && (!pickupLocation || pickupLocation.trim().length < 3)) {
-      errors.pickupLocation = 'Pickup location is required';
-    }
-
-    if (Object.keys(errors).length > 0) {
-      return NextResponse.json(
-        { error: 'Validation failed', fieldErrors: errors },
-        { status: 400 }
-      );
-    }
-
-    if (email !== undefined && email) {
-      const { db } = await connectToDatabase();
-      const vendorId = ObjectId.isValid(currentUser.id) ? new ObjectId(currentUser.id) : currentUser.id;
-      const existing = await db.collection('vendors').findOne({
-        email: email,
-        _id: { $ne: vendorId },
-      });
-      if (existing) {
-        return NextResponse.json(
-          { error: 'Email is already in use', fieldErrors: { email: 'Email is already in use' } },
-          { status: 400 }
-        );
+    const errors: ProfileValues = {};
+    if (draft.ownerName !== undefined && draft.ownerName.length < 2) errors.ownerName = 'Enter a full name.';
+    if (draft.email !== undefined && !emailRegex.test(draft.email)) errors.email = 'Enter a valid email address.';
+    if (draft.phone !== undefined && !phoneRegex.test(draft.phone)) errors.phone = 'Enter a 10-digit phone number.';
+    if (draft.panNumber && !isValidIndianPan(draft.panNumber)) errors.panNumber = 'Enter a valid PAN.';
+    if (draft.gstNumber && !isValidIndianGstin(draft.gstNumber)) errors.gstNumber = 'Enter a valid GSTIN.';
+    let changes = draft;
+    if (section === 'bank') {
+      const bank = payoutDestination({ ...active, ...draft });
+      if (bank.accountHolderName || bank.accountNumber || bank.ifscCode) {
+        if (bank.accountHolderName.length < 2) errors.accountHolderName = 'Enter the account holder name.';
+        if (!accountNumberPattern.test(bank.accountNumber)) errors.accountNumber = 'Enter a valid account number.';
+        if (!ifscPattern.test(bank.ifscCode)) errors.ifscCode = 'Enter a valid IFSC code.';
       }
+      if (bank.upiId && !upiPattern.test(bank.upiId)) errors.upiId = 'Enter a valid UPI ID.';
+      if (!validDestination(bank, 'bank') && !validDestination(bank, 'upi') && !Object.keys(errors).length) {
+        errors.accountNumber = 'Provide valid bank details or a UPI ID.';
+      }
+      // An unchanged legacy destination can be submitted for its first verification.
+      if (Object.keys(draft).length || !vendor.payoutVerification ||
+        JSON.stringify(bank) !== JSON.stringify(payoutDestination(vendor.payoutVerification.destination))) changes = bank;
     }
-
-    const updateData: Record<string, string> = {};
-    if (ownerName !== undefined) updateData.ownerName = ownerName.trim();
-    if (email !== undefined) updateData.email = email.trim().toLowerCase();
-    if (phone !== undefined) updateData.phone = phone.trim();
-    if (panNumber !== undefined) updateData.panNumber = normalizedPan;
-    if (gstNumber !== undefined) updateData.gstNumber = normalizedGst;
-    if (accountHolderName !== undefined) updateData.accountHolderName = accountHolderName.trim();
-    if (accountNumber !== undefined) updateData.accountNumber = normalizedAccount;
-    if (ifscCode !== undefined) updateData.ifscCode = normalizedIfsc;
-    if (pickupLocation !== undefined) updateData.pickupLocation = pickupLocation.trim();
-
-    if (Object.keys(updateData).length === 0) {
-      return NextResponse.json(
-        { error: 'No valid fields provided' },
-        { status: 400 }
-      );
+    if (Object.keys(errors).length) return NextResponse.json({ error: 'Check the highlighted fields.', fieldErrors: errors }, { status: 400 });
+    if (!Object.keys(changes).length) return NextResponse.json({ error: 'No changes to submit.' }, { status: 400 });
+    if (changes.email && await vendors.findOne({ _id: { $ne: _id }, email: emailMatcher(changes.email) }, { projection: { _id: 1 } })) {
+      return NextResponse.json({ error: 'Email is already in use.', fieldErrors: { email: 'Email is already in use.' } }, { status: 409 });
     }
-
-    await updateVendor(currentUser.id, updateData);
-
-    return NextResponse.json({ success: true });
+    const submittedAt = new Date();
+    const path = `profileReviews.${section}`;
+    const result = await vendors.updateOne({ _id, [`${path}.status`]: { $ne: 'pending' },
+      updatedAt: vendor.updatedAt === undefined ? { $exists: false } : vendor.updatedAt,
+    }, { $set: { [path]: { id: randomUUID(), status: 'pending', submittedAt, changes,
+      baseFingerprint: createHash('sha256').update(JSON.stringify(profileSections[section].map(field => active[field]))).digest('hex'),
+    } } });
+    if (!result.matchedCount) return NextResponse.json({ error: 'A review is pending or the profile changed. Refresh and try again.' }, { status: 409 });
+    return NextResponse.json({ success: true, review: { status: 'pending', submittedAt } }, { status: 202 });
   } catch (error: any) {
     console.error('[Vendor Profile] Failed to update profile:', error);
     return NextResponse.json(

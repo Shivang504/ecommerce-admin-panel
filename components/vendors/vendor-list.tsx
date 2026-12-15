@@ -25,6 +25,7 @@ import { CommonDialog } from '../dialog/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { formatIndianDate } from '@/app/utils/helper';
 import { Spinner } from '@/components/ui/spinner';
+import { ProfileReviewQueue } from './profile-review-queue';
 
 const VENDOR_STATUS_LABELS: Record<'pending' | 'approved' | 'rejected' | 'suspended', string> = {
   pending: 'Pending Approval',
@@ -331,6 +332,7 @@ export function VendorList({ initialStatus }: VendorListProps) {
         </div>
       </div>
 
+      <ProfileReviewQueue />
       <Card className='p-4 sm:p-6'>
         <div className='space-y-4'>
           <div className='flex flex-row flex-wrap gap-2'>

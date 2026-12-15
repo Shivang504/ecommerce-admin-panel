@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import { hashVendorPassword } from '@/lib/models/vendor';
 import { getUserFromRequest, isAdmin, isVendor } from '@/lib/auth';
 import { sendVendorApprovedEmail } from '@/lib/email-notices';
+import { payoutDestination, readProfile, profileSections } from '@/lib/vendor-profile-review';
 
 function denied() {
   return Response.json({ error: 'Admin login required' }, { status: 401 });
@@ -25,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
 
     // Remove password from response for security
-    const { password, ...vendorWithoutPassword } = vendor;
+    const { password, profileReviews, payoutVerification, ...vendorWithoutPassword } = vendor;
 
     console.log('[v0] Vendor found:', vendor.storeName);
     return Response.json({ 
@@ -46,9 +47,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const body = await request.json();
     console.log('[v0] Updating vendor:', id);
-    console.log('[v0] Update data:', body);
     
     const { _id, createdAt, updatedAt, ...dataToUpdate } = body;
+    if (Object.keys(dataToUpdate).some(key => key.startsWith('$') || key.includes('.') ||
+      ['profileReviews', 'payoutVerification'].includes(key))) {
+      return Response.json({ error: 'Protected vendor fields cannot be updated here.' }, { status: 400 });
+    }
     
     // Hash the password if it's being updated
     if (dataToUpdate.password) {
@@ -63,6 +67,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       console.log('[v0] Vendor not found for update');
       return Response.json({ error: 'Vendor not found' }, { status: 404 });
     }
+    const active = readProfile(existingVendor);
+    const proposed = payoutDestination(readProfile({ ...existingVendor, ...dataToUpdate }));
+    const current = payoutDestination(active);
+    if (JSON.stringify(proposed) !== JSON.stringify(current)) {
+      return Response.json({ error: 'Payout changes must be submitted from the vendor profile for Super Admin review.' }, { status: 409 });
+    }
+    for (const key of [...profileSections.bank, 'bankDetails', 'bank']) delete dataToUpdate[key];
     
     const result = await db.collection('vendors').updateOne(
       { _id: new ObjectId(id) },
@@ -83,14 +94,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     if (existingVendor.status !== 'approved' && updatedVendor?.status === 'approved') {
       try {
-        await sendVendorApprovedEmail(updatedVendor);
+        await sendVendorApprovedEmail({
+          email: updatedVendor.email, storeName: updatedVendor.storeName, ownerName: updatedVendor.ownerName,
+        });
       } catch (emailError) {
         console.error('[Vendors] Approval email failed:', emailError);
       }
     }
 
     // Remove password from response for security
-    const { password, ...vendorWithoutPassword } = updatedVendor as any;
+    const { password, profileReviews, payoutVerification, ...vendorWithoutPassword } = updatedVendor as any;
 
     console.log('[v0] Vendor updated successfully');
     return Response.json({

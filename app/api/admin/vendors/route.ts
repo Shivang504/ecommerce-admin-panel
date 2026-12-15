@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
     const vendors = await db.collection('vendors').find(query).sort({ createdAt: -1, _id: -1 }).toArray();
 
     const serializedVendors = vendors.map(v => {
-      const { password, ...vendorWithoutPassword } = v;
+      const { password, profileReviews, payoutVerification, ...vendorWithoutPassword } = v;
       return {
         ...vendorWithoutPassword,
         _id: v._id?.toString(),
@@ -79,6 +79,8 @@ export async function POST(request: NextRequest) {
   try {
     const { db } = await connectToDatabase();
     const body = await request.json();
+    delete body.profileReviews;
+    delete body.payoutVerification;
     const currentUser = getUserFromRequest(request);
     if (!isAdmin(currentUser)) {
       for (const field of SELF_SIGNUP_BLOCKED_FIELDS) delete body[field];
