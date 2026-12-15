@@ -8,8 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { formatIndianDate } from '@/app/utils/helper';
 import { DataTableBody } from '@/components/ui/data-table-body';
+import { ORDER_DATE_TIME_ZONE, parseOrderDateRange } from '@/lib/order-date-range';
 import { Eye } from 'lucide-react';
 
 interface Order {
@@ -42,6 +42,10 @@ export function OrderList() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid' | 'cancelled' | 'processing' | 'shipped' | 'delivered'>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [appliedRange, setAppliedRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [rangeError, setRangeError] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
@@ -49,11 +53,13 @@ export function OrderList() {
   const router = useRouter();
 
   useEffect(() => {
-    fetchOrders();
+    const controller = new AbortController();
+    fetchOrders(controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, limit, search, statusFilter]);
+  }, [page, limit, search, statusFilter, appliedRange]);
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (signal: AbortSignal) => {
     try {
       setLoading(true);
       const params = new URLSearchParams({
@@ -62,10 +68,16 @@ export function OrderList() {
       });
       if (search) params.append('search', search);
       if (statusFilter !== 'all') params.append('status', statusFilter);
+      if (appliedRange) {
+        params.set('startDate', appliedRange.startDate);
+        params.set('endDate', appliedRange.endDate);
+      }
 
-      const res = await fetch(`/api/admin/orders?${params.toString()}`);
+      const res = await fetch(`/api/admin/orders?${params.toString()}`, { signal });
+      if (signal.aborted) return;
       if (res.ok) {
         const data = await res.json();
+        if (signal.aborted) return;
         const ordersList = Array.isArray(data.orders) ? data.orders : [];
         
         setOrders(ordersList);
@@ -77,12 +89,13 @@ export function OrderList() {
         setTotalPages(1);
       }
     } catch (error) {
+      if (signal.aborted) return;
       console.error('[v0] Failed to fetch orders:', error);
       setOrders([]);
       setTotal(0);
       setTotalPages(1);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
@@ -163,15 +176,18 @@ export function OrderList() {
       </div>
 
       <Card className='p-6 shadow-md border border-gray-200 overflow-hidden'>
-        <div className='flex flex-row gap-3 mb-4 items-center justify-between'>
-          <div className='flex flex-row  gap-3'>
+        <div className='mb-4 flex flex-wrap items-start justify-between gap-4'>
+          <div className='flex flex-wrap gap-3'>
             <Input
               placeholder='Search by order number or customer...'
               value={search}
               onChange={e => handleSearchChange(e.target.value)}
               className='max-w-xs'
             />
-            <Select value={statusFilter} onValueChange={v => setStatusFilter(v as any)}>
+            <Select value={statusFilter} onValueChange={v => {
+              setStatusFilter(v as typeof statusFilter);
+              setPage(1);
+            }}>
               <SelectTrigger className='w-40'>
                 <SelectValue placeholder='Status' />
               </SelectTrigger>
@@ -186,11 +202,51 @@ export function OrderList() {
               </SelectContent>
             </Select>
           </div>
-          {/* Placeholder date filters for future */}
-          {/* <div className='flex gap-2'>
-            <Input type='date' className='w-40' />
-            <Input type='date' className='w-40' />
-          </div> */}
+          <form noValidate onSubmit={event => {
+            event.preventDefault();
+            const range = parseOrderDateRange(startDate, endDate);
+            if (range.error) {
+              setRangeError(range.error);
+              return;
+            }
+            setRangeError('');
+            setPage(1);
+            setAppliedRange({ startDate, endDate });
+          }} className='space-y-2'>
+            <fieldset className='flex flex-wrap items-end gap-2'>
+              <legend className='mb-1 text-sm font-semibold'>Custom order date range (IST)</legend>
+              <div className='space-y-1'>
+                <label htmlFor='order-start-date' className='block text-xs font-medium'>Start date</label>
+                <Input id='order-start-date' type='date' value={startDate} required
+                  aria-invalid={Boolean(rangeError)} aria-describedby={rangeError ? 'order-date-error' : undefined}
+                  onChange={event => { setStartDate(event.target.value); setRangeError(''); }} />
+              </div>
+              <div className='space-y-1'>
+                <label htmlFor='order-end-date' className='block text-xs font-medium'>End date</label>
+                <Input id='order-end-date' type='date' value={endDate} required
+                  aria-invalid={Boolean(rangeError)} aria-describedby={rangeError ? 'order-date-error' : undefined}
+                  onChange={event => { setEndDate(event.target.value); setRangeError(''); }} />
+              </div>
+              <Button type='submit' variant='outline'>Apply dates</Button>
+              {(appliedRange || startDate || endDate || rangeError) && (
+                <Button type='button' variant='ghost' onClick={() => {
+                  setStartDate('');
+                  setEndDate('');
+                  setRangeError('');
+                  if (appliedRange) {
+                    setPage(1);
+                    setAppliedRange(null);
+                  }
+                }}>Clear dates</Button>
+              )}
+            </fieldset>
+            {rangeError && <p id='order-date-error' role='alert' className='text-sm text-destructive'>{rangeError}</p>}
+            {appliedRange && (
+              <p role='status' className='text-xs text-muted-foreground'>
+                Filtering orders from {appliedRange.startDate} to {appliedRange.endDate} (inclusive).
+              </p>
+            )}
+          </form>
         </div>
 
         <div className='overflow-x-auto'>
@@ -221,7 +277,9 @@ export function OrderList() {
                       {order.orderNumber || `#${order._id.slice(-6)}`}
                     </TableCell>
                     <TableCell className='text-gray-600 py-4'>
-                      {order.createdAt ? formatIndianDate(order.createdAt) : '-'}
+                      {order.createdAt ? new Date(order.createdAt).toLocaleString('en-IN', {
+                        dateStyle: 'medium', timeStyle: 'short', timeZone: ORDER_DATE_TIME_ZONE,
+                      }) : '-'}
                     </TableCell>
                     <TableCell className='text-gray-600 py-4'>
                       <div>

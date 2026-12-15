@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { getUserFromRequest, isVendor } from '@/lib/auth';
+import { parseOrderDateRange } from '@/lib/order-date-range';
 
 export async function GET(request: NextRequest) {
   try {
-    const { db } = await connectToDatabase();
     const { searchParams } = new URL(request.url);
 
     const search = searchParams.get('search');
@@ -16,6 +16,12 @@ export async function GET(request: NextRequest) {
     const currentUser = getUserFromRequest(request);
 
     const filter: any = {};
+
+    if (searchParams.has('startDate') || searchParams.has('endDate')) {
+      const range = parseOrderDateRange(searchParams.get('startDate'), searchParams.get('endDate'));
+      if (range.error) return NextResponse.json({ error: range.error }, { status: 400 });
+      filter.createdAt = range.filter;
+    }
 
     if (search) {
       filter.$or = [
@@ -41,6 +47,7 @@ export async function GET(request: NextRequest) {
     }
 
     const skip = (page - 1) * limit;
+    const { db } = await connectToDatabase();
 
     const [orders, total] = await Promise.all([
       db
