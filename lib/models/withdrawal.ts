@@ -12,6 +12,9 @@ export interface Withdrawal {
   requestedAt: Date;
   processedAt?: Date;
   processedBy?: string | ObjectId; // Admin who processed it
+  paidAt?: Date | null;
+  paidBy?: ObjectId;
+  transferReference?: string;
   paymentMethod?: 'bank' | 'upi'; // Payment method for withdrawal
   accountDetails?: {
     bankName?: string;
@@ -19,6 +22,16 @@ export interface Withdrawal {
     ifscCode?: string;
     accountHolderName?: string;
     upiId?: string;
+  };
+}
+
+export function openWithdrawalFilter(vendorId: ObjectId) {
+  return {
+    vendorId: { $in: [vendorId, vendorId.toHexString()] },
+    $or: [
+      { status: 'pending' as const },
+      { status: 'approved' as const, paidAt: null },
+    ],
   };
 }
 

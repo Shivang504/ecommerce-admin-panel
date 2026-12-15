@@ -6,7 +6,7 @@ import type { Withdrawal } from '@/lib/models/withdrawal';
 import { matchesPayout, type VendorProfileRecord } from '@/lib/vendor-profile-review';
 import { createNotification } from '@/lib/models/notification';
 
-// PUT - Approve or reject withdrawal
+// PUT - Approve, reject, or record a completed manual payout
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -22,12 +22,12 @@ export async function PUT(
     }
 
     const { id } = await params;
-    const body = await request.json();
-    const { status, adminNote } = body;
+    const body = await request.json().catch(() => null);
+    const { status, adminNote, transferReference } = body ?? {};
 
-    if (!status || !['approved', 'rejected'].includes(status)) {
+    if (!['approved', 'rejected', 'paid'].includes(status)) {
       return NextResponse.json(
-        { error: 'Invalid status. Must be "approved" or "rejected"' },
+        { error: 'Invalid status. Use approved, rejected, or paid.' },
         { status: 400 }
       );
     }
@@ -38,6 +38,19 @@ export async function PUT(
     const vendors = db.collection<VendorProfileRecord>('vendors');
     const wallets = db.collection<{ walletBalance?: number; totalWithdrawn?: number; updatedAt?: Date }>('vendors');
     const _id = new ObjectId(id);
+    if (status === 'paid') {
+      const reference = typeof transferReference === 'string' ? transferReference.trim() : '';
+      if (!/^[a-z0-9][a-z0-9 /_.-]{5,99}$/i.test(reference)) {
+        return NextResponse.json({ error: 'Enter a valid transfer reference (6–100 characters).' }, { status: 400 });
+      }
+      const recorded = await withdrawals.updateOne({ _id, status: 'approved', paidAt: null }, {
+        $set: { paidAt: new Date(), paidBy: new ObjectId(currentUser.id), transferReference: reference },
+      });
+      if (!recorded.matchedCount) {
+        return NextResponse.json({ error: 'Only an approved, unpaid withdrawal can be marked paid.' }, { status: 409 });
+      }
+      return NextResponse.json({ success: true, message: 'Manual payout recorded.' });
+    }
     const session = client.startSession();
     let result;
     try {

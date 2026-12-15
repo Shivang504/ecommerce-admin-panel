@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserFromRequest, isVendor, isAdmin } from '@/lib/auth';
-import { getVendorEarningsSummary, processVendorEarningsFromOrder } from '@/lib/models/vendor-earnings';
-import { getVendorWithdrawals } from '@/lib/models/withdrawal';
+import { getVendorEarningsSummary } from '@/lib/models/vendor-earnings';
+import { connectToDatabase } from '@/lib/mongodb';
+import { openWithdrawalFilter } from '@/lib/models/withdrawal';
+import { ObjectId } from 'mongodb';
 
 // GET - Get vendor wallet details
 export async function GET(request: NextRequest) {
@@ -43,8 +45,14 @@ export async function GET(request: NextRequest) {
     // Get earnings summary
     const earningsSummary = await getVendorEarningsSummary(vendorId);
 
-    // Get pending withdrawals
-    const withdrawals = await getVendorWithdrawals(vendorId);
+    const { db } = await connectToDatabase();
+    const vendorObjectId = new ObjectId(vendorId);
+    const filter = openWithdrawalFilter(vendorObjectId);
+    const collection = db.collection('withdrawals');
+    const [withdrawals, openWithdrawal] = await Promise.all([
+      collection.find({ vendorId: filter.vendorId }).sort({ requestedAt: -1 }).toArray(),
+      collection.findOne(filter, { projection: { _id: 1 } }),
+    ]);
     const pendingWithdrawals = withdrawals
       .filter(w => w.status === 'pending')
       .reduce((sum, w) => sum + w.amount, 0);
@@ -54,6 +62,7 @@ export async function GET(request: NextRequest) {
       wallet: {
         ...earningsSummary,
         pendingWithdrawals,
+        hasOpenWithdrawal: Boolean(openWithdrawal),
         availableBalance: earningsSummary.walletBalance - pendingWithdrawals,
         recentWithdrawals: withdrawals.slice(0, 10), // Last 10 withdrawals
       },

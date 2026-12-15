@@ -35,6 +35,8 @@ interface Withdrawal {
   requestedAt: string;
   processedAt?: string;
   processedBy?: string;
+  paidAt?: string;
+  transferReference?: string;
   accountDetails?: {
     bankName?: string;
     accountNumber?: string;
@@ -60,8 +62,10 @@ export function WithdrawalsPage() {
   const [summary, setSummary] = useState<WithdrawalsSummary | null>(null);
   const [selectedWithdrawal, setSelectedWithdrawal] = useState<Withdrawal | null>(null);
   const [actionDialogOpen, setActionDialogOpen] = useState(false);
-  const [actionType, setActionType] = useState<'approve' | 'reject'>('approve');
+  const [actionType, setActionType] = useState<'approve' | 'reject' | 'paid'>('approve');
   const [adminNote, setAdminNote] = useState('');
+  const [transferReference, setTransferReference] = useState('');
+  const canRecordPayout = /^[a-z0-9][a-z0-9 /_.-]{5,99}$/i.test(transferReference.trim());
   const [processing, setProcessing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -111,7 +115,7 @@ export function WithdrawalsPage() {
   };
 
   const handleAction = async () => {
-    if (!selectedWithdrawal) return;
+    if (!selectedWithdrawal || processing || (actionType === 'paid' && !canRecordPayout)) return;
 
     setProcessing(true);
     try {
@@ -124,8 +128,9 @@ export function WithdrawalsPage() {
         },
         credentials: 'include',
         body: JSON.stringify({
-          status: actionType === 'approve' ? 'approved' : 'rejected',
+          status: actionType === 'approve' ? 'approved' : actionType === 'reject' ? 'rejected' : 'paid',
           adminNote: adminNote.trim() || undefined,
+          transferReference: actionType === 'paid' ? transferReference.trim() : undefined,
         }),
       });
 
@@ -134,7 +139,7 @@ export function WithdrawalsPage() {
       if (response.ok) {
         toast({
           title: 'Success',
-          description: `Withdrawal ${actionType}ed successfully`,
+          description: data.message || 'Withdrawal updated.',
         });
         setActionDialogOpen(false);
         setSelectedWithdrawal(null);
@@ -143,15 +148,15 @@ export function WithdrawalsPage() {
       } else {
         toast({
           title: 'Error',
-          description: data.error || `Failed to ${actionType} withdrawal`,
+          description: data.error || 'Failed to update withdrawal.',
           variant: 'destructive',
         });
       }
     } catch (error) {
-      console.error(`Error ${actionType}ing withdrawal:`, error);
+      console.error('Error updating withdrawal:', error);
       toast({
         title: 'Error',
-        description: `Failed to ${actionType} withdrawal`,
+        description: 'Failed to update withdrawal.',
         variant: 'destructive',
       });
     } finally {
@@ -159,10 +164,11 @@ export function WithdrawalsPage() {
     }
   };
 
-  const openActionDialog = (withdrawal: Withdrawal, action: 'approve' | 'reject') => {
+  const openActionDialog = (withdrawal: Withdrawal, action: 'approve' | 'reject' | 'paid') => {
     setSelectedWithdrawal(withdrawal);
     setActionType(action);
     setAdminNote('');
+    setTransferReference('');
     setActionDialogOpen(true);
   };
 
@@ -309,17 +315,21 @@ export function WithdrawalsPage() {
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
                         {getStatusIcon(withdrawal.status)}
-                        {getStatusBadge(withdrawal.status)}
+                        {withdrawal.paidAt ? (
+                          <span className="rounded-full bg-green-100 px-2 py-1 text-xs font-medium text-green-800">Paid</span>
+                        ) : withdrawal.status === 'approved' ? (
+                          <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">Approved · awaiting payment</span>
+                        ) : getStatusBadge(withdrawal.status)}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-sm text-gray-600">
                       {format(new Date(withdrawal.requestedAt), 'MMM dd, yyyy HH:mm')}
                     </td>
                     <td className="py-3 px-4 text-sm text-gray-600">
-                      {withdrawal.accountDetails?.bankName && (
+                      {withdrawal.accountDetails?.accountNumber && (
                         <div>
-                          <p>{withdrawal.accountDetails.bankName}</p>
-                          <p className="text-xs">***{withdrawal.accountDetails.accountNumber?.slice(-4)}</p>
+                          <p>{withdrawal.accountDetails.accountHolderName || withdrawal.accountDetails.bankName}</p>
+                          <p className="text-xs">Account ending {withdrawal.accountDetails.accountNumber.slice(-4)}</p>
                         </div>
                       )}
                       {withdrawal.accountDetails?.upiId && (
@@ -343,7 +353,15 @@ export function WithdrawalsPage() {
                           </Button>
                         </div>
                       )}
-                      {withdrawal.status !== 'pending' && (
+                      {withdrawal.status === 'approved' && !withdrawal.paidAt && (
+                        <Button size="sm" variant="outline" onClick={() => openActionDialog(withdrawal, 'paid')}>
+                          Record payout
+                        </Button>
+                      )}
+                      {withdrawal.paidAt && (
+                        <p className="break-all text-sm text-gray-600">Reference: {withdrawal.transferReference}</p>
+                      )}
+                      {withdrawal.status === 'rejected' && (
                         <p className="text-sm text-gray-500">
                           {withdrawal.processedAt
                             ? format(new Date(withdrawal.processedAt), 'MMM dd, yyyy')
@@ -364,20 +382,32 @@ export function WithdrawalsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {actionType === 'approve' ? 'Approve' : 'Reject'} Withdrawal
+              {actionType === 'paid' ? 'Record manual payout' : actionType === 'approve' ? 'Approve withdrawal' : 'Reject withdrawal'}
             </DialogTitle>
             <DialogDescription>
               {selectedWithdrawal && (
                 <>
-                  {actionType === 'approve' 
-                    ? `Approve withdrawal of ₹${selectedWithdrawal.amount.toFixed(2)} for ${selectedWithdrawal.vendorName}?`
+                  {actionType === 'paid'
+                    ? `Record the completed ₹${selectedWithdrawal.amount.toFixed(2)} transfer for ${selectedWithdrawal.vendorName || 'this vendor'}. This does not send money.`
+                    : actionType === 'approve'
+                    ? `Approve withdrawal of ₹${selectedWithdrawal.amount.toFixed(2)} for ${selectedWithdrawal.vendorName}? Finance must still send the payout manually.`
                     : `Reject withdrawal request of ₹${selectedWithdrawal.amount.toFixed(2)}?`}
                 </>
               )}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div>
+            {actionType === 'paid' ? (
+              <div>
+                <label htmlFor="transfer-reference" className="text-sm font-medium">Transfer reference</label>
+                <Input id="transfer-reference" value={transferReference} maxLength={100}
+                  onChange={event => setTransferReference(event.target.value)}
+                  placeholder="Enter the bank or UPI transfer reference" aria-describedby="transfer-reference-hint" />
+                <p id="transfer-reference-hint" className="mt-1 text-xs text-muted-foreground">
+                  Use the reference from the completed transfer (6–100 characters).
+                </p>
+              </div>
+            ) : <div>
               <label className="text-sm font-medium">Note (Optional)</label>
               <Textarea
                 value={adminNote}
@@ -385,7 +415,7 @@ export function WithdrawalsPage() {
                 placeholder={`Add a note for this ${actionType}...`}
                 rows={3}
               />
-            </div>
+            </div>}
             {selectedWithdrawal?.requestNote && (
               <div>
                 <label className="text-sm font-medium">Vendor's Note</label>
@@ -406,7 +436,7 @@ export function WithdrawalsPage() {
             </Button>
             <Button
               onClick={handleAction}
-              disabled={processing}
+              disabled={processing || (actionType === 'paid' && !canRecordPayout)}
               className={actionType === 'approve' ? 'bg-green-600 hover:bg-green-700' : ''}>
               {processing ? (
                 <>
@@ -414,7 +444,7 @@ export function WithdrawalsPage() {
                   Processing...
                 </>
               ) : (
-                `${actionType === 'approve' ? 'Approve' : 'Reject'}`
+                actionType === 'paid' ? 'Record payout' : actionType === 'approve' ? 'Approve' : 'Reject'
               )}
             </Button>
           </DialogFooter>
