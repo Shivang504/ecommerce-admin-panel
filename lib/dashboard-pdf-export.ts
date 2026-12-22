@@ -231,9 +231,9 @@ async function loadPdfLibraries(): Promise<{
 function buildDashboardPdf(
   doc: JsPDFDoc,
   autoTable: AutoTableFn,
-  options: { siteLabel: string; monthLabel?: string; data: DashboardPdfData }
+  options: { siteLabel: string; monthLabel?: string; revenueTitle?: string; data: DashboardPdfData }
 ): void {
-  const { siteLabel, monthLabel, data } = options;
+  const { siteLabel, monthLabel, revenueTitle, data } = options;
   let y = drawHeader(doc, siteLabel, monthLabel);
 
   y = drawSectionTitle(doc, 'Key metrics', y);
@@ -255,13 +255,13 @@ function buildDashboardPdf(
   y = (doc as JsPDFDoc & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 30;
   y += 8;
 
-  y = drawSectionTitle(doc, 'Revenue & shipping (last 7 months)', y);
+  y = drawSectionTitle(doc, revenueTitle || 'Revenue & shipping (last 7 months)', y);
   if (data.revenueData.length > 0) {
     y = drawRevenueBars(doc, data.revenueData, y);
     autoTable(doc, {
       startY: y,
       margin: { left: MARGIN, right: MARGIN },
-      head: [['Month', 'Order value (₹)', 'Shipping & fees (₹)', 'Net (₹)']],
+      head: [['Period', 'Order value (₹)', 'Shipping & fees (₹)', 'Net (₹)']],
       body: data.revenueData.map(row => [
         row.month,
         formatInr(row.income),
@@ -393,6 +393,7 @@ function buildDashboardPdf(
 export async function exportDashboardToPdf(options: {
   siteLabel: string;
   monthLabel?: string;
+  revenueTitle?: string;
   data: DashboardPdfData;
 }): Promise<void> {
   const { jsPDF, autoTable } = await loadPdfLibraries();

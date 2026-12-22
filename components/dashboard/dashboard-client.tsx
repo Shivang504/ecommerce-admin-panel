@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   ArrowUpRight,
   ArrowDownRight,
@@ -31,6 +32,7 @@ import {
 import { useSettings } from '@/components/settings/settings-provider';
 import { useToast } from '@/hooks/use-toast';
 import { exportDashboardToPdf, type DashboardPdfData } from '@/lib/dashboard-pdf-export';
+import { parseRevenueQuery, type RevenueGroupBy } from '@/lib/dashboard-revenue';
 
 /** Matches storefront `--web` (see globals.css) */
 const BRAND_WEB = '#6d28d9';
@@ -76,6 +78,13 @@ export function DashboardClient() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState(() => currentMonthKey());
+  const [revenueGroupBy, setRevenueGroupBy] = useState<RevenueGroupBy>('monthly');
+  const [revenueStartDate, setRevenueStartDate] = useState('');
+  const [revenueEndDate, setRevenueEndDate] = useState('');
+  const [appliedRevenueRange, setAppliedRevenueRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [revenueRangeError, setRevenueRangeError] = useState('');
+  const [revenueRangeLabel, setRevenueRangeLabel] = useState('Last 7 months');
+  const [revenueLoading, setRevenueLoading] = useState(false);
 
   const siteLabel = settings.siteName?.trim() || 'Store';
   const dashboardTitle = `${siteLabel} · Admin`;
@@ -139,6 +148,49 @@ export function DashboardClient() {
     fetchDashboard();
   }, [selectedMonth]);
 
+  useEffect(() => {
+    if (!data) return;
+    const controller = new AbortController();
+    const loadRevenue = async () => {
+      setRevenueLoading(true);
+      try {
+        const token = localStorage.getItem('adminToken');
+        const params = new URLSearchParams({ groupBy: revenueGroupBy, month: selectedMonth });
+        if (appliedRevenueRange) {
+          params.set('startDate', appliedRevenueRange.startDate);
+          params.set('endDate', appliedRevenueRange.endDate);
+        }
+        const response = await fetch(`/api/admin/dashboard/revenue?${params.toString()}`, {
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token && { Authorization: `Bearer ${token}` }),
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Failed to load revenue and shipping.');
+        if (controller.signal.aborted) return;
+        setData(current => current && { ...current, revenueData: payload.revenueData || [] });
+        setRevenueRangeLabel(payload.rangeLabel || 'Selected range');
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        toast({
+          title: 'Revenue chart not updated',
+          description: error instanceof Error ? error.message : 'Failed to load revenue and shipping.',
+          variant: 'destructive',
+        });
+      } finally {
+        if (!controller.signal.aborted) setRevenueLoading(false);
+      }
+    };
+    loadRevenue();
+    return () => controller.abort();
+    // Reload the chart when grouping, custom dates, or the dashboard month changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revenueGroupBy, appliedRevenueRange, selectedMonth, data?.filter?.monthKey]);
+
   if (loading) {
     return (
       <div className='flex min-h-[50vh] items-center justify-center'>
@@ -183,6 +235,7 @@ export function DashboardClient() {
       await exportDashboardToPdf({
         siteLabel,
         monthLabel: monthLabel ?? data.filter?.monthLabel,
+        revenueTitle: `Revenue & shipping (${revenueRangeLabel})`,
         data: data as DashboardPdfData,
       });
       toast({
@@ -323,23 +376,109 @@ export function DashboardClient() {
               <div className='mb-4 flex items-center justify-between'>
                 <div>
                   <h3 className='text-lg font-bold text-slate-900'>Revenue & shipping</h3>
-                  <p className='mt-0.5 text-xs text-slate-500'>Last 7 months through {monthLabel ?? 'selected month'}</p>
+                  <p className='mt-0.5 text-xs text-slate-500'>{revenueRangeLabel}</p>
                 </div>
               </div>
-              <div className='mb-4 flex flex-wrap items-center justify-between gap-4'>
-                <div className='flex gap-6'>
-                  <div className='flex items-center gap-2'>
-                    <div className='h-3 w-3 rounded-full bg-violet-600' />
-                    <span className='text-xs font-medium text-slate-600'>Order value</span>
+              <div className='mb-4 space-y-3'>
+                <div className='flex flex-wrap items-center justify-between gap-4'>
+                  <div className='flex gap-6'>
+                    <div className='flex items-center gap-2'>
+                      <div className='h-3 w-3 rounded-full bg-violet-600' />
+                      <span className='text-xs font-medium text-slate-600'>Order value</span>
+                    </div>
+                    <div className='flex items-center gap-2'>
+                      <div className='h-3 w-3 rounded-full bg-amber-400' />
+                      <span className='text-xs font-medium text-slate-600'>Shipping / fees</span>
+                    </div>
                   </div>
-                  <div className='flex items-center gap-2'>
-                    <div className='h-3 w-3 rounded-full bg-amber-400' />
-                    <span className='text-xs font-medium text-slate-600'>Shipping / fees</span>
-                  </div>
+                  <label className='sr-only' htmlFor='revenue-group-by'>Group revenue by</label>
+                  <select
+                    id='revenue-group-by'
+                    value={revenueGroupBy}
+                    onChange={event => setRevenueGroupBy(event.target.value as RevenueGroupBy)}
+                    className='rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-violet-200'>
+                    <option value='daily'>Daily</option>
+                    <option value='weekly'>Weekly</option>
+                    <option value='monthly'>Monthly</option>
+                  </select>
                 </div>
-                <select className='rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:outline-none'>
-                  <option>Monthly</option>
-                </select>
+                <form
+                  noValidate
+                  className='flex flex-wrap items-end gap-2'
+                  onSubmit={event => {
+                    event.preventDefault();
+                    if (!revenueStartDate || !revenueEndDate) {
+                      setRevenueRangeError('Enter both a start date and an end date.');
+                      return;
+                    }
+                    const parsed = parseRevenueQuery({
+                      groupBy: revenueGroupBy,
+                      startDate: revenueStartDate,
+                      endDate: revenueEndDate,
+                      month: selectedMonth,
+                    });
+                    if ('error' in parsed) {
+                      setRevenueRangeError(parsed.error);
+                      return;
+                    }
+                    setRevenueRangeError('');
+                    setAppliedRevenueRange({ startDate: revenueStartDate, endDate: revenueEndDate });
+                  }}>
+                  <div className='space-y-1'>
+                    <label htmlFor='revenue-start-date' className='block text-xs font-medium text-slate-600'>Start date</label>
+                    <Input
+                      id='revenue-start-date'
+                      type='date'
+                      value={revenueStartDate}
+                      required
+                      aria-invalid={Boolean(revenueRangeError)}
+                      aria-describedby={revenueRangeError ? 'revenue-date-error' : undefined}
+                      onChange={event => {
+                        setRevenueStartDate(event.target.value);
+                        setRevenueRangeError('');
+                      }}
+                      className='h-9 w-[10.5rem] text-xs'
+                    />
+                  </div>
+                  <div className='space-y-1'>
+                    <label htmlFor='revenue-end-date' className='block text-xs font-medium text-slate-600'>End date</label>
+                    <Input
+                      id='revenue-end-date'
+                      type='date'
+                      value={revenueEndDate}
+                      required
+                      aria-invalid={Boolean(revenueRangeError)}
+                      aria-describedby={revenueRangeError ? 'revenue-date-error' : undefined}
+                      onChange={event => {
+                        setRevenueEndDate(event.target.value);
+                        setRevenueRangeError('');
+                      }}
+                      className='h-9 w-[10.5rem] text-xs'
+                    />
+                  </div>
+                  <Button type='submit' variant='outline' size='sm' className='h-9'>
+                    Apply dates
+                  </Button>
+                  {(appliedRevenueRange || revenueStartDate || revenueEndDate || revenueRangeError) && (
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      className='h-9'
+                      onClick={() => {
+                        setRevenueStartDate('');
+                        setRevenueEndDate('');
+                        setRevenueRangeError('');
+                        setAppliedRevenueRange(null);
+                      }}>
+                      Clear dates
+                    </Button>
+                  )}
+                </form>
+                {revenueRangeError && (
+                  <p id='revenue-date-error' role='alert' className='text-xs text-red-600'>{revenueRangeError}</p>
+                )}
+                {revenueLoading && <p className='text-xs text-slate-500'>Updating chart…</p>}
               </div>
               <ResponsiveContainer width='100%' height={300}>
                 <AreaChart data={data.revenueData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
