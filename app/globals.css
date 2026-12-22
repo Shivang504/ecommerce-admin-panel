@@ -292,6 +292,7 @@
   .app-sidebar .sidebar-brand-copy,
   .app-sidebar .sidebar-section-label,
   .app-sidebar .sidebar-profile-copy,
+  .app-sidebar .sidebar-logout-label,
   .app-sidebar nav span {
     display: none;
   }

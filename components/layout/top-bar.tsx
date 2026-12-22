@@ -43,12 +43,6 @@ export function TopBar() {
     }
   }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem('adminUser');
-    localStorage.removeItem('adminToken');
-    router.push('/login');
-  };
-
   const handleProfile = () => router.push('/admin/profile');
   const handleSettings = () => router.push('/admin/settings');
 
@@ -171,10 +165,6 @@ export function TopBar() {
 
               <DropdownMenuItem className='cursor-pointer hover:bg-transparent' onClick={handleSettings}>
                 Settings
-              </DropdownMenuItem>
-
-              <DropdownMenuItem className='text-red-600 cursor-pointer hover:bg-transparent' onClick={handleLogout}>
-                Logout
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

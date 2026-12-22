@@ -146,14 +146,6 @@ export function Sidebar() {
   };
 
   const primaryColor = '#6D28D9';
-  const accentColor = '#8B5CF6';
-
-  const brandBadgeStyle = useMemo(
-    () => ({
-      background: `${primaryColor}`,
-    }),
-    [primaryColor, accentColor]
-  );
 
   const menuItems: Array<{
     label: string;
@@ -1038,30 +1030,17 @@ export function Sidebar() {
       </nav>
 
       <div className='border-t border-violet-100 p-3'>
-        <div
-          className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all
-    ${isOpen ? 'bg-violet-50 hover:bg-violet-100' : 'hover:bg-violet-50'}
-  `}>
-          {/* Profile Avatar */}
-          <div
-            className='w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm '
-            style={brandBadgeStyle}>
-            {userData ? getInitials(userData.name) : brandInitials}
-          </div>
-
-          {isOpen && (
-            <div className='sidebar-profile-copy min-w-0 flex-1 cursor-pointer'>
-              <p className='truncate text-sm font-semibold text-slate-900'>{userData?.name || 'Admin'}</p>
-
-              <button
-                onClick={handleLogout}
-                className='flex items-center gap-2 text-xs cursor-pointer text-gray-600 hover:text-red-600 font-medium transition-colors'>
-                <LogOut className='w-3.5 h-3.5' />
-                Logout
-              </button>
-            </div>
-          )}
-        </div>
+        <button
+          type='button'
+          onClick={handleLogout}
+          aria-label='Logout'
+          title='Logout'
+          className={`flex w-full items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700 ${
+            isOpen ? '' : 'justify-center px-0'
+          }`}>
+          <LogOut className='h-5 w-5 shrink-0' />
+          {isOpen && <span className='sidebar-logout-label'>Logout</span>}
+        </button>
       </div>
     </aside>
   );
