@@ -34,7 +34,9 @@ export async function GET(request: NextRequest) {
 
     if (status && status !== 'all') {
       // Support both payment status and order status filters
-      if (['pending', 'paid', 'failed', 'refunded', 'cancelled'].includes(status)) {
+      if (status === 'cancelled') {
+        filter.orderStatus = 'cancelled';
+      } else if (['pending', 'paid', 'failed', 'refunded'].includes(status)) {
         filter.paymentStatus = status;
       } else {
         filter.orderStatus = status;

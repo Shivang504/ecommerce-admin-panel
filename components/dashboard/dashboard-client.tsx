@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -69,6 +70,22 @@ function shiftMonthKey(monthKey: string, deltaMonths: number) {
   const [y, m] = monthKey.split('-').map(Number);
   const d = new Date(y, m - 1 + deltaMonths, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthDateBounds(monthKey: string) {
+  const [year, month] = monthKey.split('-').map(Number);
+  const lastDay = new Date(year, month, 0).getDate();
+  return {
+    startDate: `${monthKey}-01`,
+    endDate: `${monthKey}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+function ordersHref(monthKey: string, status?: string) {
+  const { startDate, endDate } = monthDateBounds(monthKey);
+  const params = new URLSearchParams({ startDate, endDate });
+  if (status) params.set('status', status);
+  return `/admin/orders?${params.toString()}`;
 }
 
 export function DashboardClient() {
@@ -223,9 +240,9 @@ export function DashboardClient() {
   };
 
   const kpiItems = [
-    { label: 'Total orders', stat: data.stats.totalOrders, icon: ShoppingBag },
+    { label: 'Total orders', stat: data.stats.totalOrders, icon: ShoppingBag, href: ordersHref(selectedMonth) },
     { label: 'Pending', stat: data.stats.pendingOrders, icon: Clock },
-    { label: 'Cancelled', stat: data.stats.cancelledOrders, icon: XCircle },
+    { label: 'Cancelled', stat: data.stats.cancelledOrders, icon: XCircle, href: ordersHref(selectedMonth, 'cancelled') },
     { label: 'Returns', stat: data.stats.returnedItems, icon: RotateCcw },
   ];
 
@@ -337,36 +354,48 @@ export function DashboardClient() {
       <div className='mx-auto max-w-[1600px] space-y-6'>
         {/* KPI */}
         <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4'>
-          {kpiItems.map((item, index) => (
-            <Card
-              key={index}
-              className={`border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
-                index % 2 === 0
-                  ? 'border-violet-100 bg-violet-50/70'
-                  : 'border-emerald-100 bg-emerald-50/70'
-              }`}>
-              <div className='mb-3 flex items-start justify-between'>
-                <p className='text-sm font-medium text-slate-600'>{item.label}</p>
-                <span className='flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm'>
-                  <item.icon className={`h-4 w-4 ${index % 2 === 0 ? 'text-violet-700' : 'text-emerald-600'}`} />
-                </span>
-              </div>
-              <p className='mb-2 text-3xl font-bold tabular-nums text-slate-900'>{item.stat.value}</p>
-              <div className='flex items-center gap-1'>
-                {item.stat.trend === 'down' ? (
-                  <ArrowDownRight className='h-4 w-4 text-red-500' />
-                ) : (
-                  <ArrowUpRight className='h-4 w-4 text-emerald-600' />
-                )}
-                <span
-                  className={`text-xs font-semibold ${
-                    item.stat.trend === 'down' ? 'text-red-600' : 'text-emerald-600'
-                  }`}>
-                  {item.stat.change}
-                </span>
-              </div>
-            </Card>
-          ))}
+          {kpiItems.map((item, index) => {
+            const card = (
+              <Card
+                className={`border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+                  index % 2 === 0
+                    ? 'border-violet-100 bg-violet-50/70'
+                    : 'border-emerald-100 bg-emerald-50/70'
+                } ${item.href ? 'cursor-pointer' : ''}`}>
+                <div className='mb-3 flex items-start justify-between'>
+                  <p className='text-sm font-medium text-slate-600'>{item.label}</p>
+                  <span className='flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm'>
+                    <item.icon className={`h-4 w-4 ${index % 2 === 0 ? 'text-violet-700' : 'text-emerald-600'}`} />
+                  </span>
+                </div>
+                <p className='mb-2 text-3xl font-bold tabular-nums text-slate-900'>{item.stat.value}</p>
+                <div className='flex items-center gap-1'>
+                  {item.stat.trend === 'down' ? (
+                    <ArrowDownRight className='h-4 w-4 text-red-500' />
+                  ) : (
+                    <ArrowUpRight className='h-4 w-4 text-emerald-600' />
+                  )}
+                  <span
+                    className={`text-xs font-semibold ${
+                      item.stat.trend === 'down' ? 'text-red-600' : 'text-emerald-600'
+                    }`}>
+                    {item.stat.change}
+                  </span>
+                </div>
+              </Card>
+            );
+            return item.href ? (
+              <Link
+                key={item.label}
+                href={item.href}
+                aria-label={`View ${item.label.toLowerCase()} for the selected month`}
+                className='rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400'>
+                {card}
+              </Link>
+            ) : (
+              <div key={item.label}>{card}</div>
+            );
+          })}
         </div>
 
         <div className='grid grid-cols-1 gap-6 lg:grid-cols-2'>

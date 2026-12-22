@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,14 +37,28 @@ interface Order {
   };
 }
 
+const ORDER_STATUSES = ['all', 'pending', 'paid', 'cancelled', 'processing', 'shipped', 'delivered'] as const;
+type OrderStatusFilter = (typeof ORDER_STATUSES)[number];
+
+function readStatusFilter(value: string | null): OrderStatusFilter {
+  return ORDER_STATUSES.includes(value as OrderStatusFilter) ? (value as OrderStatusFilter) : 'all';
+}
+
 export function OrderList() {
+  const searchParams = useSearchParams();
+  const initialStatus = readStatusFilter(searchParams.get('status'));
+  const initialStart = searchParams.get('startDate') || '';
+  const initialEnd = searchParams.get('endDate') || '';
+  const initialRange = parseOrderDateRange(initialStart, initialEnd);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid' | 'cancelled' | 'processing' | 'shipped' | 'delivered'>('all');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [appliedRange, setAppliedRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>(initialStatus);
+  const [startDate, setStartDate] = useState(initialRange.error ? '' : initialStart);
+  const [endDate, setEndDate] = useState(initialRange.error ? '' : initialEnd);
+  const [appliedRange, setAppliedRange] = useState<{ startDate: string; endDate: string } | null>(
+    initialRange.error ? null : { startDate: initialStart, endDate: initialEnd },
+  );
   const [rangeError, setRangeError] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);

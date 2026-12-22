@@ -68,6 +68,10 @@ test('API applies one range to results and count, preserving search, status and 
     $lt: new Date('2026-12-04T18:30:00.000Z'),
   });
   assert.equal(results.orderStatus, 'delivered');
+  const cancelled = setup();
+  assert.equal((await cancelled.get('status=cancelled')).status, 200);
+  assert.equal(cancelled.actual.filters[0].orderStatus, 'cancelled');
+  assert.equal(cancelled.actual.filters[0].paymentStatus, undefined);
   assert.equal(results.$or[0].orderNumber.$regex, 'ORD-1');
   assert.equal(results['items.vendorId'], 'vendor-id');
   assert.equal(actual.skip, 20);
