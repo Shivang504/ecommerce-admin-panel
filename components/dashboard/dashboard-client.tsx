@@ -34,6 +34,7 @@ import { useSettings } from '@/components/settings/settings-provider';
 import { useToast } from '@/hooks/use-toast';
 import { exportDashboardToPdf, type DashboardPdfData } from '@/lib/dashboard-pdf-export';
 import { parseRevenueQuery, type RevenueGroupBy } from '@/lib/dashboard-revenue';
+import { parseOrderDateRange } from '@/lib/order-date-range';
 
 /** Matches storefront `--web` (see globals.css) */
 const BRAND_WEB = '#6d28d9';
@@ -56,7 +57,7 @@ interface DashboardData {
     rating: number;
     revenue?: number;
   }>;
-  recentOrders: Array<{ id: string; customer: string; product: string; price: number; status: string }>;
+  recentOrders: Array<{ id: string; customer: string; product: string; price: number; status: string; date?: string }>;
   topDeals?: Array<{ name: string; category: string; price: string; icon?: string; sales?: number }>;
   filter?: { monthKey: string; monthLabel: string; canGoNext: boolean };
 }
@@ -102,11 +103,24 @@ export function DashboardClient() {
   const [revenueRangeError, setRevenueRangeError] = useState('');
   const [revenueRangeLabel, setRevenueRangeLabel] = useState('Last 7 months');
   const [revenueLoading, setRevenueLoading] = useState(false);
+  const [recentStartDate, setRecentStartDate] = useState('');
+  const [recentEndDate, setRecentEndDate] = useState('');
+  const [appliedRecentRange, setAppliedRecentRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [recentRangeError, setRecentRangeError] = useState('');
+  const [recentOrdersLoading, setRecentOrdersLoading] = useState(false);
+  const [monthRecentOrders, setMonthRecentOrders] = useState<DashboardData['recentOrders']>([]);
 
   const siteLabel = settings.siteName?.trim() || 'Store';
   const dashboardTitle = `${siteLabel} · Admin`;
   const monthLabel = data?.filter?.monthLabel;
   const canGoNextMonth = selectedMonth < currentMonthKey();
+
+  useEffect(() => {
+    setRecentStartDate('');
+    setRecentEndDate('');
+    setRecentRangeError('');
+    setAppliedRecentRange(null);
+  }, [selectedMonth]);
 
   useEffect(() => {
     const fetchDashboard = async () => {
@@ -143,8 +157,10 @@ export function DashboardClient() {
         };
 
         setData(transformedData);
+        setMonthRecentOrders(transformedData.recentOrders);
       } catch (error) {
         console.error('[Dashboard] Failed to fetch:', error);
+        setMonthRecentOrders([]);
         setData({
           stats: {
             totalOrders: { value: '0', change: '0%', trend: 'up' },
@@ -164,6 +180,51 @@ export function DashboardClient() {
 
     fetchDashboard();
   }, [selectedMonth]);
+
+  useEffect(() => {
+    if (!appliedRecentRange) {
+      setRecentOrdersLoading(false);
+      setData(current => current && { ...current, recentOrders: monthRecentOrders });
+      return;
+    }
+    const controller = new AbortController();
+    const loadRecentOrders = async () => {
+      setRecentOrdersLoading(true);
+      try {
+        const token = localStorage.getItem('adminToken');
+        const params = new URLSearchParams({
+          startDate: appliedRecentRange.startDate,
+          endDate: appliedRecentRange.endDate,
+        });
+        const response = await fetch(`/api/admin/dashboard/recent-orders?${params.toString()}`, {
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token && { Authorization: `Bearer ${token}` }),
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Failed to load recent orders.');
+        if (controller.signal.aborted) return;
+        setData(current => current && { ...current, recentOrders: payload.recentOrders || [] });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        toast({
+          title: 'Recent orders not updated',
+          description: error instanceof Error ? error.message : 'Failed to load recent orders.',
+          variant: 'destructive',
+        });
+      } finally {
+        if (!controller.signal.aborted) setRecentOrdersLoading(false);
+      }
+    };
+    loadRecentOrders();
+    return () => controller.abort();
+    // Reload recent orders when a custom date range is applied or cleared.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appliedRecentRange, monthRecentOrders]);
 
   useEffect(() => {
     if (!data) return;
@@ -252,6 +313,9 @@ export function DashboardClient() {
       await exportDashboardToPdf({
         siteLabel,
         monthLabel: monthLabel ?? data.filter?.monthLabel,
+        recentOrdersLabel: appliedRecentRange
+          ? `${appliedRecentRange.startDate} to ${appliedRecentRange.endDate}`
+          : monthLabel ?? data.filter?.monthLabel,
         revenueTitle: `Revenue & shipping (${revenueRangeLabel})`,
         data: data as DashboardPdfData,
       });
@@ -700,21 +764,103 @@ export function DashboardClient() {
         {/* Recent orders */}
         <Card className='border border-slate-100 bg-white shadow-sm'>
           <div className='p-6'>
-            <div className='mb-6 flex items-center justify-between'>
+            <div className='mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between'>
               <div>
                 <h3 className='text-base font-bold text-slate-900'>Recent orders</h3>
-                {monthLabel && <p className='mt-0.5 text-xs text-slate-500'>{monthLabel}</p>}
+                <p className='mt-0.5 text-xs text-slate-500'>
+                  {appliedRecentRange
+                    ? `${appliedRecentRange.startDate} to ${appliedRecentRange.endDate}`
+                    : monthLabel}
+                </p>
               </div>
-              <Button variant='outline' size='sm' asChild>
-                <a href='/admin/orders'>Open orders</a>
-              </Button>
+              <div className='flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end'>
+                <form
+                  noValidate
+                  className='flex flex-wrap items-end gap-2'
+                  onSubmit={event => {
+                    event.preventDefault();
+                    const range = parseOrderDateRange(recentStartDate, recentEndDate);
+                    if ('error' in range) {
+                      setRecentRangeError(range.error);
+                      return;
+                    }
+                    setRecentRangeError('');
+                    setAppliedRecentRange({ startDate: recentStartDate, endDate: recentEndDate });
+                  }}>
+                  <div className='space-y-1'>
+                    <label htmlFor='recent-orders-start-date' className='block text-xs font-medium text-slate-600'>Start date</label>
+                    <Input
+                      id='recent-orders-start-date'
+                      type='date'
+                      value={recentStartDate}
+                      required
+                      aria-invalid={Boolean(recentRangeError)}
+                      aria-describedby={recentRangeError ? 'recent-orders-date-error' : undefined}
+                      onChange={event => {
+                        setRecentStartDate(event.target.value);
+                        setRecentRangeError('');
+                      }}
+                      className='h-9 w-[10.5rem] text-xs'
+                    />
+                  </div>
+                  <div className='space-y-1'>
+                    <label htmlFor='recent-orders-end-date' className='block text-xs font-medium text-slate-600'>End date</label>
+                    <Input
+                      id='recent-orders-end-date'
+                      type='date'
+                      value={recentEndDate}
+                      required
+                      aria-invalid={Boolean(recentRangeError)}
+                      aria-describedby={recentRangeError ? 'recent-orders-date-error' : undefined}
+                      onChange={event => {
+                        setRecentEndDate(event.target.value);
+                        setRecentRangeError('');
+                      }}
+                      className='h-9 w-[10.5rem] text-xs'
+                    />
+                  </div>
+                  <Button type='submit' variant='outline' size='sm' className='h-9'>
+                    Apply dates
+                  </Button>
+                  {(appliedRecentRange || recentStartDate || recentEndDate || recentRangeError) && (
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      className='h-9'
+                      onClick={() => {
+                        setRecentStartDate('');
+                        setRecentEndDate('');
+                        setRecentRangeError('');
+                        setAppliedRecentRange(null);
+                      }}>
+                      Clear dates
+                    </Button>
+                  )}
+                </form>
+                <Button variant='outline' size='sm' asChild>
+                  <a
+                    href={
+                      appliedRecentRange
+                        ? `/admin/orders?startDate=${appliedRecentRange.startDate}&endDate=${appliedRecentRange.endDate}`
+                        : ordersHref(selectedMonth)
+                    }>
+                    Open orders
+                  </a>
+                </Button>
+              </div>
             </div>
+            {recentRangeError && (
+              <p id='recent-orders-date-error' role='alert' className='mb-4 text-xs text-red-600'>{recentRangeError}</p>
+            )}
+            {recentOrdersLoading && <p className='mb-4 text-xs text-slate-500'>Updating recent orders…</p>}
 
             <div className='overflow-x-auto'>
-              <table className='w-full text-sm'>
+              <table className='min-w-[820px] w-full text-sm'>
                 <thead>
                   <tr className='border-b border-slate-200'>
                     <th className='px-4 py-3 text-left text-xs font-semibold text-slate-600'>Order ID</th>
+                    <th className='px-4 py-3 text-left text-xs font-semibold text-slate-600'>Date</th>
                     <th className='px-4 py-3 text-left text-xs font-semibold text-slate-600'>Customer</th>
                     <th className='px-4 py-3 text-left text-xs font-semibold text-slate-600'>Product</th>
                     <th className='px-4 py-3 text-left text-xs font-semibold text-slate-600'>Price</th>
@@ -724,8 +870,9 @@ export function DashboardClient() {
                 <tbody>
                   {data.recentOrders.length > 0 ? (
                     data.recentOrders.map((order, index) => (
-                      <tr key={index} className='border-b border-slate-100 transition hover:bg-slate-50/80'>
+                      <tr key={`${order.id}-${index}`} className='border-b border-slate-100 transition hover:bg-slate-50/80'>
                         <td className='px-4 py-4 font-medium text-slate-900'>{order.id}</td>
+                        <td className='px-4 py-4 text-slate-600'>{order.date || '—'}</td>
                         <td className='px-4 py-4 text-slate-600'>{order.customer}</td>
                         <td className='px-4 py-4 text-slate-600'>{order.product}</td>
                         <td className='px-4 py-4 font-medium text-slate-900'>
@@ -752,8 +899,8 @@ export function DashboardClient() {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={5} className='py-10 text-center text-slate-500'>
-                        No recent orders
+                      <td colSpan={6} className='py-10 text-center text-slate-500'>
+                        {appliedRecentRange ? 'No orders in this date range' : 'No recent orders'}
                       </td>
                     </tr>
                   )}

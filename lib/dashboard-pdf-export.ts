@@ -21,7 +21,7 @@ export interface DashboardPdfData {
     rating: number;
     revenue?: number;
   }>;
-  recentOrders: Array<{ id: string; customer: string; product: string; price: number; status: string }>;
+  recentOrders: Array<{ id: string; customer: string; product: string; price: number; status: string; date?: string }>;
   topDeals?: Array<{ name: string; category: string; price: string; icon?: string; sales?: number }>;
   filter?: { monthKey: string; monthLabel: string; canGoNext: boolean };
 }
@@ -231,9 +231,10 @@ async function loadPdfLibraries(): Promise<{
 function buildDashboardPdf(
   doc: JsPDFDoc,
   autoTable: AutoTableFn,
-  options: { siteLabel: string; monthLabel?: string; revenueTitle?: string; data: DashboardPdfData }
+  options: { siteLabel: string; monthLabel?: string; recentOrdersLabel?: string; revenueTitle?: string; data: DashboardPdfData }
 ): void {
-  const { siteLabel, monthLabel, revenueTitle, data } = options;
+  const { siteLabel, monthLabel, recentOrdersLabel, revenueTitle, data } = options;
+  const recentOrdersTitle = recentOrdersLabel || monthLabel;
   let y = drawHeader(doc, siteLabel, monthLabel);
 
   y = drawSectionTitle(doc, 'Key metrics', y);
@@ -351,27 +352,29 @@ function buildDashboardPdf(
   y += 8;
 
   y = ensureSpace(doc, y, 40);
-  y = drawSectionTitle(doc, `Recent orders${monthLabel ? ` · ${monthLabel}` : ''}`, y);
+  y = drawSectionTitle(doc, `Recent orders${recentOrdersTitle ? ` · ${recentOrdersTitle}` : ''}`, y);
   autoTable(doc, {
     startY: y,
     margin: { left: MARGIN, right: MARGIN },
-    head: [['Order ID', 'Customer', 'Product', 'Price', 'Status']],
+    head: [['Order ID', 'Date', 'Customer', 'Product', 'Price', 'Status']],
     body:
       data.recentOrders.length > 0
         ? data.recentOrders.map(order => [
             order.id,
+            order.date || '—',
             order.customer,
             order.product.length > 40 ? `${order.product.slice(0, 37)}…` : order.product,
             formatInr(order.price),
             statusLabel(order.status),
           ])
-        : [['No recent orders', '—', '—', '—', '—']],
+        : [['No recent orders', '—', '—', '—', '—', '—']],
     theme: 'grid',
     headStyles: { fillColor: BRAND, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
     bodyStyles: { fontSize: 7.5, cellWidth: 'wrap' },
     columnStyles: {
       0: { cellWidth: 28 },
-      2: { cellWidth: 45 },
+      1: { cellWidth: 24 },
+      3: { cellWidth: 42 },
     },
     alternateRowStyles: { fillColor: [248, 250, 252] },
   });
@@ -393,6 +396,7 @@ function buildDashboardPdf(
 export async function exportDashboardToPdf(options: {
   siteLabel: string;
   monthLabel?: string;
+  recentOrdersLabel?: string;
   revenueTitle?: string;
   data: DashboardPdfData;
 }): Promise<void> {

@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { getUserFromRequest, isAdmin } from '@/lib/auth';
 import { ObjectId } from 'mongodb';
+import {
+  mapRecentOrder,
+  RECENT_ORDER_PROJECTION,
+  RECENT_ORDERS_LIMIT,
+} from '@/lib/dashboard-recent-orders';
 
 export const dynamic = 'force-dynamic';
 
@@ -264,25 +269,10 @@ export async function GET(request: NextRequest) {
       db.collection('orders')
         .find(orderInMonth)
         .sort({ createdAt: -1 })
-        .limit(10)
-        .project({
-          _id: 1,
-          orderNumber: 1,
-          customerName: 1,
-          customerEmail: 1,
-          items: { $slice: 1 },
-          pricing: 1,
-          orderStatus: 1,
-          createdAt: 1
-        })
+        .limit(RECENT_ORDERS_LIMIT)
+        .project(RECENT_ORDER_PROJECTION)
         .toArray()
-        .then(orders => orders.map(order => ({
-          id: order.orderNumber || order._id.toString().slice(-6).toUpperCase(),
-          customer: order.customerName || order.customerEmail || 'Unknown',
-          product: order.items?.[0]?.productName || 'Multiple items',
-          price: order.pricing?.total || 0,
-          status: order.orderStatus || 'pending'
-        }))),
+        .then(orders => orders.map(mapRecentOrder)),
       
       // Top products by sales in selected month
       db.collection('orders')
